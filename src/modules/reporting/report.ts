@@ -1,6 +1,7 @@
 import type { Discipline } from '@/types';
-import type { Analysis } from '../simulation/analysis';
-import type { Risk } from '../risk/rules';
+import { bi, dateBi, type Bi } from '@/i18n/text';
+import type { Analysis, ScheduleKey } from '../simulation/analysis';
+import type { Warning } from '../risk/rules';
 import { plannedPctAt, weightedPct } from '../scheduling/progress';
 import { readinessIndex } from '../readiness/readiness';
 
@@ -10,7 +11,6 @@ export interface DisciplineRow {
   reported: number;
   physical: number;
   readiness: number | null;
-  spi: number | null; // physical / planned (schedule performance proxy)
   openActivities: number;
   criticalActivities: number;
 }
@@ -18,99 +18,84 @@ export interface DisciplineRow {
 export function disciplineBreakdown(an: Analysis): DisciplineRow[] {
   const groups = new Map<Discipline, typeof an.data.activities>();
   for (const a of an.data.activities) if (a.weight > 0) (groups.get(a.discipline) ?? groups.set(a.discipline, []).get(a.discipline)!).push(a);
-  return [...groups.entries()].map(([discipline, acts]) => {
-    const planned = plannedPctAt(acts, an.baseline, an.D);
-    const physical = weightedPct(acts, (a) => a.physicalPct);
-    return {
-      discipline,
-      planned,
-      reported: weightedPct(acts, (a) => a.reportedPct),
-      physical,
-      readiness: readinessIndex(an.data.activities, an.readiness, (a) => a.discipline === discipline),
-      spi: planned > 0.5 ? physical / planned : null,
-      openActivities: acts.filter((a) => !a.actualFinish).length,
-      criticalActivities: acts.filter((a) => an.unmitigated.byId[a.id].critical && !a.actualFinish).length,
-    };
-  });
+  return [...groups.entries()].map(([discipline, acts]) => ({
+    discipline,
+    planned: plannedPctAt(acts, an.baseline, an.D),
+    reported: weightedPct(acts, (a) => a.reportedPct),
+    physical: weightedPct(acts, (a) => a.physicalPct),
+    readiness: readinessIndex(an.data.activities, an.readiness, (a) => a.discipline === discipline),
+    openActivities: acts.filter((a) => !a.actualFinish).length,
+    criticalActivities: acts.filter((a) => an.forecast.byId[a.id].critical && !a.actualFinish).length,
+  }));
 }
 
 export type Health = 'Green' | 'Amber' | 'Red';
 
-export function scheduleHealth(an: Analysis, which: 'reported' | 'unmitigated' | 'recovery'): { health: Health; reason: string } {
-  const s = an[which];
-  const vsContract = s.projectFinish - an.contractIdx;
-  const vsBase = s.projectFinish - an.baseline.projectFinish;
-  if (vsContract > 0) return { health: 'Red', reason: `Completion ${vsContract} wd beyond contractual date` };
-  if (vsBase > 10 || (which !== 'reported' && an.metrics.eri < 70)) return { health: 'Amber', reason: `Completion ${vsBase} wd behind baseline; ${-vsContract} wd margin to contract` };
-  return { health: 'Green', reason: `Completion within ${Math.max(0, vsBase)} wd of baseline` };
+/**
+ * Status rule (stated on screen and in the report):
+ *  Red   — completion after the contractual date.
+ *  Amber — inside the contract but > 10 wd behind baseline, or readiness index < 70 %.
+ *  Green — otherwise.
+ */
+export function scheduleHealth(an: Analysis, which: ScheduleKey): { health: Health; reason: Bi } {
+  const fin = an.finishIdx[which];
+  const vsContract = fin - an.contractIdx;
+  const vsBase = fin - an.baseline.projectFinish;
+  if (vsContract > 0) return { health: 'Red', reason: bi(`Completion ${vsContract} wd after the contractual date`, `الإنجاز بعد التاريخ التعاقدي بـ ${vsContract} يوم عمل`) };
+  if (vsBase > 10 || (which !== 'reported' && an.metrics.eri < 70))
+    return { health: 'Amber', reason: bi(`${vsBase} wd behind baseline; ${-vsContract} wd margin to the contract; readiness ${an.metrics.eri.toFixed(0)}%`, `متأخر ${vsBase} يوم عمل عن خط الأساس؛ هامش ${-vsContract} يوم عمل حتى التاريخ التعاقدي؛ الجاهزية ${an.metrics.eri.toFixed(0)}%`) };
+  return { health: 'Green', reason: bi(`Within ${Math.max(0, vsBase)} wd of baseline`, `ضمن ${Math.max(0, vsBase)} يوم عمل من خط الأساس`) };
 }
 
-export interface ReportContent {
-  generated: string;
-  scenarioLabel: string;
-  health: { reported: ReturnType<typeof scheduleHealth>; scenario: ReturnType<typeof scheduleHealth>; recovery: ReturnType<typeof scheduleHealth> };
-  summary: string[];
-  cpChange: { entered: string[]; left: string[]; reported: string[]; scenario: string[]; recovery: string[] };
-  topRisks: Risk[];
-  constraints: { ref: string; text: string; date: string }[];
-  recommendations: { id: string; title: string; gain: number | null; feasible: boolean; applied: boolean; note: string }[];
-  decisions: string[];
-}
-
-export function buildReport(an: Analysis, risks: Risk[]): ReportContent {
-  const { inputs, cal } = an;
-  const f = (i: number) => cal.dateOf(i);
-  const levers: string[] = [];
-  if (inputs.handoverDelay.days) levers.push(`${inputs.handoverDelay.activityId} handover +${inputs.handoverDelay.days} wd`);
-  if (inputs.approvalDelay.days) levers.push(`${inputs.approvalDelay.targetId} approval +${inputs.approvalDelay.days} wd`);
-  if (inputs.procurementDelay.days) levers.push(`${inputs.procurementDelay.packageId} delivery +${inputs.procurementDelay.days} wd`);
-  if (inputs.resourceAvailability !== 100) levers.push(`installation crews at ${inputs.resourceAvailability}%`);
-  const applied = an.measures.filter((m) => m.applied);
-  const scenarioLabel = `${levers.length ? levers.join('; ') : 'Current status, no additional delay'}${applied.length ? ` · Recovery: ${applied.map((m) => m.measure.id).join(', ')}` : ' · No recovery measures applied'}`;
-
-  const rep = an.reported.criticalPath, sc = an.unmitigated.criticalPath, rc = an.recovery.criticalPath;
-  const entered = sc.filter((x) => !rep.includes(x));
-  const left = rep.filter((x) => !sc.includes(x));
+/** Plain-language summary for management, built only from calculated values. */
+export function managementSummary(an: Analysis, warnings: Warning[]): Bi[] {
   const m = an.metrics;
-  const crit = risks.filter((r) => r.severity === 'Critical');
-  const summary = [
-    `Reported progress is ${m.reported.toFixed(1)}% against ${m.planned.toFixed(1)}% planned; verified physical progress is ${m.physical.toFixed(1)}%. The Execution Readiness Index for the next ${an.data.meta.lookAheadDays} working days is ${m.eri.toFixed(0)}%, ${m.readinessGap > 0 ? `${m.readinessGap.toFixed(0)} points below` : 'above'} reported progress.`,
-    `The contractor's statused programme forecasts completion on ${f(an.reported.projectFinish)} (${an.reported.projectFinish - an.baseline.projectFinish} wd vs baseline). When procurement, interface and access constraints and verified progress are linked into the network, completion moves to ${f(an.forecast.projectFinish)}${an.unmitigated.projectFinish !== an.forecast.projectFinish ? `, and to ${f(an.unmitigated.projectFinish)} in the selected scenario` : ''} — ${an.unmitigated.projectFinish > an.contractIdx ? `${an.unmitigated.projectFinish - an.contractIdx} wd beyond` : `${an.contractIdx - an.unmitigated.projectFinish} wd inside`} the contractual date of ${an.data.meta.contractCompletion}.`,
-    applied.length
-      ? `With ${applied.length} recovery measure(s) applied, completion is forecast on ${f(an.recovery.projectFinish)}, recovering ${an.unmitigated.projectFinish - an.recovery.projectFinish} wd${an.recovery.projectFinish <= an.contractIdx ? ' and restoring the contractual date' : '; the contractual date is still not achieved'}.`
-      : `No recovery measures are applied in this scenario.`,
-    `${risks.length} emerging risks were detected (${crit.length} critical). The driving constraint is ${sc.slice(0, 3).join(' → ')}.`,
-  ];
+  const { cal } = an;
+  const d = (i: number) => dateBi(cal.dateOf(i));
+  const fc = an.forecast.projectFinish;
+  const rep = an.reported.projectFinish;
+  const ct = an.contractIdx;
+  const crit = warnings.filter((w) => w.severity === 'Critical');
+  const blockedSoon = Object.values(an.readiness).filter((r) => r.inLookAhead && !an.data.activities.find((a) => a.id === r.id)!.actualStart && r.blockers.length);
+  const cp = an.forecast.criticalPath.filter((id) => !an.data.activities.find((a) => a.id === id)?.actualFinish);
+  const cpNames = cp.slice(0, 3).map((id) => an.data.activities.find((a) => a.id === id)!);
+  const out: Bi[] = [];
 
-  const constraints = [
-    ...an.data.procurement.filter((p) => p.acceptance !== 'Accepted').map((p) => ({ ref: p.id, text: `${p.package}: ${p.acceptance}${p.inspection === 'NCR Raised' ? ' (NCR raised)' : ''}`, date: p.actualDelivery ? `Delivered ${p.actualDelivery}` : `Forecast ${p.forecastDelivery}` })),
-    ...an.data.interfaces.filter((i) => i.status !== 'Agreed' && i.status !== 'Closed').map((i) => ({ ref: i.id, text: i.description, date: `Forecast ${i.forecastResolution} (req. ${i.requiredBy})` })),
-    ...an.data.constraints.filter((c) => c.status !== 'Resolved').map((c) => ({ ref: c.id, text: `${c.kind}: ${c.description}`, date: `Release ${c.forecastRelease}` })),
-  ];
+  out.push(bi(
+    `Reported progress is ${m.reported.toFixed(1)}% against ${m.planned.toFixed(1)}% planned (${m.progressVariance >= 0 ? '+' : ''}${m.progressVariance.toFixed(1)} points). Verified physical progress is ${m.physical.toFixed(1)}%.`,
+    `التقدم المُبلغ ${m.reported.toFixed(1)}% مقابل ${m.planned.toFixed(1)}% مخطط (${m.progressVariance >= 0 ? '+' : ''}${m.progressVariance.toFixed(1)} نقطة). التقدم الفعلي المتحقق ${m.physical.toFixed(1)}%.`));
+  out.push(bi(
+    `The contractor’s programme shows completion on ${d(rep).en}, inside the contractual date. Once verified progress and the open constraints are linked to the activities they affect, completion moves to ${d(fc).en} — ${fc > ct ? `${fc - ct} working days after` : `${ct - fc} working days inside`} the contractual date.`,
+    `يُظهر برنامج المقاول الإنجاز في ${d(rep).ar}. وعند ربط التقدم المتحقق والقيود المفتوحة بالأنشطة التي تؤثر فيها، ينتقل الإنجاز إلى ${d(fc).ar} — ${fc > ct ? `بعد التاريخ التعاقدي بـ ${fc - ct} يوم عمل` : `قبل التاريخ التعاقدي بـ ${ct - fc} يوم عمل`}.`));
+  if (cpNames.length) out.push(bi(
+    `The critical path now runs through ${cpNames.map((a) => a.name).join(' → ')}.`,
+    `يمر المسار الحرج الآن عبر ${cpNames.map((a) => a.nameAr).join(' ← ')}.`));
+  out.push(bi(
+    `${blockedSoon.length} activit${blockedSoon.length === 1 ? 'y' : 'ies'} due to start in the next ${an.data.meta.lookAheadDays} working days ${blockedSoon.length === 1 ? 'has' : 'have'} a blocked prerequisite; execution readiness is ${m.eri.toFixed(0)}%. ${crit.length} early warning${crit.length === 1 ? ' is' : 's are'} critical.`,
+    `${blockedSoon.length} من الأنشطة المقرر بدؤها خلال ${an.data.meta.lookAheadDays} يوم عمل لديها متطلب معطّل؛ جاهزية التنفيذ ${m.eri.toFixed(0)}%. ${crit.length} من الإنذارات المبكرة حرجة.`));
+  const applied = an.actions.filter((a) => a.applied);
+  if (an.hasScenario || applied.length) {
+    const um = an.unmitigated.projectFinish, rc = an.recovery.projectFinish;
+    out.push(bi(
+      `${an.hasScenario ? `In the selected scenario, completion without intervention is ${d(um).en}. ` : ''}With the ${applied.length} feasible recovery action${applied.length === 1 ? '' : 's'} in the plan it is ${d(rc).en}${rc <= ct ? ', inside the contractual date' : `, still ${rc - ct} working days late`}.`,
+      `${an.hasScenario ? `في السيناريو المحدد، الإنجاز دون تدخل ${d(um).ar}. ` : ''}ومع ${applied.length} من إجراءات التعافي الممكنة في الخطة يصبح ${d(rc).ar}${rc <= ct ? '، ضمن التاريخ التعاقدي' : `، وما زال متأخراً ${rc - ct} يوم عمل`}.`));
+  }
+  return out;
+}
 
-  const recommendations = an.measures
-    .filter((x) => !x.feasible || (x.standaloneGain ?? 0) > 0 || x.selected)
-    .sort((a, b) => Number(b.applied) - Number(a.applied) || (b.standaloneGain ?? -1) - (a.standaloneGain ?? -1))
-    .map((x) => ({
-      id: x.measure.id, title: x.measure.title, gain: x.standaloneGain, feasible: x.feasible, applied: x.applied,
-      note: x.feasible ? x.measure.assumptions[0] : `Not feasible: ${x.prereqs.filter((p) => !p.met).map((p) => p.label).join('; ')}`,
-    }));
+export interface ConstraintRow { ref: string; kind: 'register' | 'procurement' | 'interface'; text: Bi; status: string; date: string; owner: string; activities: string[] }
 
-  const decisions: string[] = [];
-  if (an.unmitigated.projectFinish > an.contractIdx && !applied.length) decisions.push(`Instruct a formal recovery programme: the constraint-aware forecast (${f(an.unmitigated.projectFinish)}) exceeds the contractual completion date.`);
-  for (const r of crit.filter((r) => r.rule === 'R01-PROGRESS-READINESS' || r.rule === 'R02-HANDOVER').slice(0, 2)) decisions.push(`${r.id}: ${r.recommendedAction}`);
-  for (const x of applied) decisions.push(`Approve ${x.measure.id} — ${x.measure.title}. Accept introduced risk: ${x.measure.introducedRisks[0].toLowerCase()}.`);
-  for (const x of an.measures.filter((y) => !y.feasible)) decisions.push(`Unlock ${x.measure.id} (${x.measure.title}) by resolving: ${x.prereqs.filter((p) => !p.met).map((p) => p.label).join('; ')}.`);
+export function openConstraints(an: Analysis): ConstraintRow[] {
+  const { data } = an;
+  return [
+    ...data.items.filter((r) => r.status !== 'Ready').map((r) => ({ ref: r.id, kind: 'register' as const, text: bi(r.description, r.descriptionAr), status: r.status, date: r.dueDate, owner: r.owner, activities: r.activityIds })),
+    ...data.procurement.filter((p) => p.acceptance !== 'Accepted').map((p) => ({ ref: p.id, kind: 'procurement' as const, text: bi(`${p.package}: ${p.description}`, `${p.packageAr}: ${p.descriptionAr}`), status: p.acceptance, date: p.actualDelivery ?? p.forecastDelivery, owner: p.owner, activities: p.installActivities })),
+    ...data.interfaces.filter((i) => i.status !== 'Agreed' && i.status !== 'Closed').map((i) => ({ ref: i.id, kind: 'interface' as const, text: bi(i.description, i.descriptionAr), status: i.status, date: i.forecastResolution, owner: i.owner, activities: i.affectedActivities })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+}
 
-  return {
-    generated: an.data.meta.dataDate,
-    scenarioLabel,
-    health: { reported: scheduleHealth(an, 'reported'), scenario: scheduleHealth(an, 'unmitigated'), recovery: scheduleHealth(an, 'recovery') },
-    summary,
-    cpChange: { entered, left, reported: rep, scenario: sc, recovery: rc },
-    topRisks: risks.slice(0, 8),
-    constraints,
-    recommendations,
-    decisions,
-  };
+/** Critical path comparison between the reported programme and the current forecast. */
+export function criticalPathChange(an: Analysis) {
+  const rep = an.reported.criticalPath, fc = an.forecast.criticalPath;
+  return { reported: rep, forecast: fc, entered: fc.filter((x) => !rep.includes(x)), left: rep.filter((x) => !fc.includes(x)) };
 }

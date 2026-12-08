@@ -1,164 +1,217 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPE } from 'react';
-import { Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
-import { useAnalysis, useApp } from '@/state/AppState';
-import { ActLink, Card, LinkedText, PageHeader, StatusPill } from '@/components/ui';
+import { memo, useEffect, useMemo, useState } from 'react';
+import {
+  Background, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow,
+  type Edge as FlowEdge, type Node as FlowNode, type NodeProps,
+} from '@xyflow/react';
+import { useApp, useAnalysis } from '@/state/AppState';
+import { useT } from '@/i18n/useT';
+import { ActLink, Card, CritTag, DeltaWd, PageHeader, ReadyBadge, Ref, Segmented } from '@/components/ui';
 import { downstream, edgesOf, layeredLayout, upstream } from '@/modules/dependencies/graph';
-import { drivingChain } from '@/modules/risk/rules';
-import { cx, fmtDate } from '@/utils/format';
-import { SERIES, STATUS } from '@/utils/colors';
+import { statusOf } from '@/modules/scheduling/cpm';
+import { C } from '@/utils/colors';
+import { cx } from '@/utils/format';
 
-const NW = 150, NH = 34, CG = 64, RG = 14;
+type Which = 'forecast' | 'unmitigated' | 'recovery';
+type NodeData = { id: string; label: string; tf: number | null; crit: boolean; done: boolean; blocked: boolean; ms: boolean; role: 'sel' | 'up' | 'down' | 'none' | 'dim'; rtl: boolean };
+
+const ActNode = memo(function ActNode({ data }: NodeProps<FlowNode<NodeData>>) {
+  const d = data;
+  const ring = d.role === 'sel' ? 'ring-2 ring-blue-600' : d.role === 'down' ? 'ring-2 ring-[#f47230]' : d.role === 'up' ? 'ring-2 ring-blue-300' : '';
+  return (
+    <div className={cx('w-[168px] rounded-md border bg-white px-2 py-1.5 text-[11px] shadow-sm', d.crit && !d.done ? 'border-red-500' : 'border-slate-300', d.done && 'bg-slate-50 text-slate-400', ring, d.role === 'dim' && 'opacity-30')} dir={d.rtl ? 'rtl' : 'ltr'}>
+      <Handle type="target" position={d.rtl ? Position.Right : Position.Left} className="!h-1.5 !w-1.5 !border-0 !bg-slate-400" />
+      <div className="flex items-center justify-between gap-1">
+        <span className={cx('font-mono font-semibold', d.done ? 'text-slate-400' : 'text-blue-800')} dir="ltr">{d.ms ? '◆ ' : ''}{d.id}</span>
+        <span className="flex items-center gap-1">
+          {d.blocked && <span className="h-2 w-2 rounded-full bg-amber-500" title="blocked prerequisite" />}
+          {d.tf !== null && <span className={cx('rounded px-1 font-medium tabular-nums', d.crit ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-600')}>{d.tf}</span>}
+        </span>
+      </div>
+      <div className="mt-0.5 line-clamp-2 leading-snug text-slate-700">{d.label}</div>
+      <Handle type="source" position={d.rtl ? Position.Left : Position.Right} className="!h-1.5 !w-1.5 !border-0 !bg-slate-400" />
+    </div>
+  );
+});
+const nodeTypes = { act: ActNode };
 
 export default function DependenciesPage() {
+  return <ReactFlowProvider><Inner /></ReactFlowProvider>;
+}
+
+function Inner() {
   const an = useAnalysis();
-  const { focusNode, setFocusNode, openActivity } = useApp();
-  const acts = an.data.activities;
-  const sel = focusNode && acts.some((a) => a.id === focusNode) ? focusNode : 'A4110';
-  const [chainOnly, setChainOnly] = useState(false);
+  const { data, focusNode, setFocusNode, openActivity } = useApp();
+  const T = useT();
+  const { t, L, d, name, ar, cat } = T;
+  const [which, setWhich] = useState<Which>('forecast');
+  const [mode, setMode] = useState<'all' | 'trace'>('all');
+  const [sel, setSel] = useState<string | null>(focusNode ?? null);
+  const flow = useReactFlow();
+  const sched = an[which];
+  const acts = data.activities;
+
   const edges = useMemo(() => edgesOf(acts), [acts]);
   const layout = useMemo(() => layeredLayout(acts, edges, an.baseline.order), [acts, edges, an.baseline.order]);
-  const up = useMemo(() => upstream(sel, edges), [sel, edges]);
-  const down = useMemo(() => downstream(sel, edges), [sel, edges]);
-  const sc = an.unmitigated;
-  const cp = new Set(sc.criticalPath);
-  const byId = useMemo(() => new Map(acts.map((a) => [a.id, a])), [acts]);
+  const up = useMemo(() => (sel ? upstream(sel, edges) : new Set<string>()), [sel, edges]);
+  const down = useMemo(() => (sel ? downstream(sel, edges) : new Set<string>()), [sel, edges]);
+  const maxRank = Math.max(...Object.values(layout.rank));
 
-  const pos = (id: string) => ({ x: 20 + layout.rank[id] * (NW + CG), y: 20 + layout.row[id] * (NH + RG) });
-  const W = 40 + layout.cols.length * (NW + CG);
-  const H = 40 + Math.max(...layout.cols.map((c) => c.length)) * (NH + RG);
-
-  const [view, setView] = useState({ s: 0.85, x: 0, y: 0 });
-  const box = useRef<HTMLDivElement>(null);
-  // Centre the view on the selected activity whenever the selection changes
   useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    setView((v) => {
-      const s = v.s;
-      const p = { x: 20 + layout.rank[sel] * (NW + CG), y: 20 + layout.row[sel] * (NH + RG) };
-      return { s, x: el.clientWidth * 0.3 - p.x * s, y: el.clientHeight * 0.35 - p.y * s };
-    });
-  }, [sel, layout]);
-  const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
-  const onDown = (e: RPE<SVGSVGElement>) => { drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y }; };
-  const onMove = (e: RPE<SVGSVGElement>) => { if (drag.current) setView((v) => ({ ...v, x: drag.current!.vx + (e.clientX - drag.current!.x), y: drag.current!.vy + (e.clientY - drag.current!.y) })); };
-  const onUp = () => { drag.current = null; };
+    if (focusNode) { setSel(focusNode); setMode('trace'); setFocusNode(null); }
+  }, [focusNode, setFocusNode]);
 
-  const visible = (id: string) => !chainOnly || id === sel || up.has(id) || down.has(id);
-  const tone = (id: string) => (id === sel ? 'sel' : down.has(id) ? 'down' : up.has(id) ? 'up' : 'none');
-  const a = byId.get(sel)!;
-  const ms = acts.filter((x) => x.keyMilestone && down.has(x.id));
-  const blockers = an.readiness[sel]?.conditions.filter((c) => c.state !== 'met') ?? [];
-  const downBlockers = [...down].flatMap((id) => (an.readiness[id]?.conditions ?? []).filter((c) => c.state === 'unmet' && c.family !== 'Logic').map((c) => ({ id, c })));
-  const chain = drivingChain(sc, sel, byId);
+  const visible = (id: string) => mode === 'all' || !sel || id === sel || up.has(id) || down.has(id);
+  const role = (id: string): NodeData['role'] => (!sel ? 'none' : id === sel ? 'sel' : down.has(id) ? 'down' : up.has(id) ? 'up' : 'dim');
+
+  const nodes: FlowNode<NodeData>[] = useMemo(() => acts.filter((a) => visible(a.id)).map((a) => {
+    const s = sched.byId[a.id];
+    const r = an.readiness[a.id];
+    return {
+      id: a.id, type: 'act', draggable: false,
+      position: { x: (ar ? maxRank - layout.rank[a.id] : layout.rank[a.id]) * 220, y: layout.row[a.id] * 74 },
+      data: { id: a.id, label: name(a), tf: s.totalFloat, crit: s.critical, done: statusOf(a, true) === 'Completed', blocked: !!r?.blockers.length, ms: a.type === 'milestone', role: role(a.id), rtl: ar },
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [acts, sched, an.readiness, layout, ar, sel, mode, up, down, maxRank, T.lang]);
+
+  const flowEdges: FlowEdge[] = useMemo(() => edges.filter((e) => visible(e.from) && visible(e.to)).map((e) => {
+    const drivingCrit = sched.byId[e.to].critical && sched.byId[e.from].critical && sched.byId[e.to].driver.ref === e.from;
+    const inTrace = sel && ((down.has(e.to) && (e.from === sel || down.has(e.from))) || (up.has(e.from) && (e.to === sel || up.has(e.to))));
+    const isDown = sel && down.has(e.to) && (e.from === sel || down.has(e.from));
+    const color = isDown ? C.um : inTrace ? '#93c5fd' : drivingCrit ? C.crit : '#cbd5e1';
+    return {
+      id: `${e.from}-${e.to}-${e.rel.type}${e.rel.lag}`, source: e.from, target: e.to, type: 'smoothstep',
+      style: { stroke: color, strokeWidth: drivingCrit || inTrace ? 2 : 1, opacity: sel && !inTrace ? 0.25 : 1, strokeDasharray: e.rel.nature === 'preferential' ? '5 4' : undefined },
+      markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
+      label: e.rel.type !== 'FS' || e.rel.lag ? `${e.rel.type}${e.rel.lag ? (e.rel.lag > 0 ? '+' : '') + e.rel.lag : ''}` : undefined,
+      labelStyle: { fontSize: 10, fill: '#475569' },
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [edges, sched, sel, mode, up, down]);
+
+  // Fit to the selection (or to the work around the data date on first load)
+  useEffect(() => {
+    const h = setTimeout(() => {
+      if (sel) flow.fitView({ nodes: [{ id: sel }, ...[...down].slice(0, 25).map((id) => ({ id }))], padding: 0.15, duration: 300, maxZoom: 1.1 });
+      else {
+        // Open with a readable zoom on the near-term critical work rather than the whole network
+        const near = acts.filter((a) => !a.actualFinish && sched.byId[a.id]?.critical).sort((x, y) => sched.byId[x.id].es - sched.byId[y.id].es).slice(0, 6);
+        flow.fitView({ nodes: (near.length ? near : acts.filter((a) => !a.actualFinish).slice(0, 6)).map((a) => ({ id: a.id })), padding: 0.2, duration: 0, minZoom: 0.6, maxZoom: 1 });
+      }
+    }, 50);
+    return () => clearTimeout(h);
+  }, [sel, mode, which, ar, flow, down, acts, sched]);
+
+  const selAct = acts.find((a) => a.id === sel);
+  const preds = sel ? edges.filter((e) => e.to === sel) : [];
+  const succs = sel ? edges.filter((e) => e.from === sel) : [];
+  const msIds = [...down].filter((id) => acts.find((a) => a.id === id)?.keyMilestone);
+  const driving: string[] = [];
+  if (sel) {
+    let cur = sel;
+    for (let i = 0; i < 30; i++) {
+      const next = edges.filter((e) => e.from === cur && sched.byId[e.to].driver.ref === cur).map((e) => e.to)
+        .sort((x, y) => (sched.byId[x].totalFloat ?? 1e9) - (sched.byId[y].totalFloat ?? 1e9))[0];
+      if (!next) break;
+      driving.push(next);
+      cur = next;
+    }
+  }
+  const rd = sel ? an.readiness[sel] : undefined;
 
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="04 · Dependency Intelligence" title="How one problem travels through the network"
-        subtitle="Layered network of every logic link, ordered by topological depth. Select an activity to highlight its predecessors (blue) and every downstream successor (orange) through to the milestones. Red links form the critical path of the current scenario." />
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <Card id="network" pad={false} title="Dependency network" right={
-          <div className="flex flex-wrap items-center gap-2">
-            <select aria-label="Select activity" className="input text-[12px]" value={sel} onChange={(e) => setFocusNode(e.target.value)}>
-              {acts.map((x) => <option key={x.id} value={x.id}>{x.id} — {x.name.slice(0, 40)}</option>)}
-            </select>
-            <label className="flex items-center gap-1.5 text-[12px] text-slate-400"><input type="checkbox" checked={chainOnly} onChange={(e) => setChainOnly(e.target.checked)} /> Chain only</label>
-            <button className="btn px-2" aria-label="Zoom out" onClick={() => setView((v) => ({ ...v, s: Math.max(0.25, v.s / 1.25) }))}><ZoomOut size={14} /></button>
-            <button className="btn px-2" aria-label="Zoom in" onClick={() => setView((v) => ({ ...v, s: Math.min(2, v.s * 1.25) }))}><ZoomIn size={14} /></button>
-            <button className="btn px-2" aria-label="Fit whole network" onClick={() => setView({ s: 0.45, x: 10, y: 10 })}><Maximize2 size={14} /></button>
-          </div>
-        }>
-          <div className="flex flex-wrap gap-4 border-b border-line px-4 py-2 text-[11.5px] text-slate-400">
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: '#22d3ee' }} />Selected</span>
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: SERIES.baseline }} />Predecessors ({up.size})</span>
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: SERIES.unmitigated }} />Downstream ({down.size})</span>
-            <span className="flex items-center gap-1.5"><span className="h-0.5 w-4" style={{ background: STATUS.bad }} />Critical path link</span>
-            <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-300" />Unmet readiness condition</span>
-            <span className="ml-auto text-slate-500">Drag to pan · click a node to select · double-click for details</span>
-          </div>
-          <div ref={box} className="h-[64vh] min-h-[420px] overflow-hidden bg-[radial-gradient(#15233d_1px,transparent_1px)] [background-size:18px_18px]">
-            <svg className="h-full w-full cursor-grab touch-none active:cursor-grabbing" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp} role="img" aria-label="Dependency network">
-              <defs>
-                {['#334155', STATUS.bad, SERIES.unmitigated, SERIES.baseline].map((c, i) => (
-                  <marker key={i} id={`arr${i}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill={c} /></marker>
-                ))}
-              </defs>
-              <g transform={`translate(${view.x},${view.y}) scale(${view.s})`}>
-                <rect width={W} height={H} fill="transparent" />
-                {edges.filter((e) => visible(e.from) && visible(e.to)).map((e, i) => {
-                  const p = pos(e.from), q = pos(e.to);
-                  const x1 = p.x + NW, y1 = p.y + NH / 2, x2 = q.x, y2 = q.y + NH / 2;
-                  const isCp = cp.has(e.from) && cp.has(e.to) && sc.byId[e.to].driver.ref === e.from;
-                  const inDown = (e.from === sel || down.has(e.from)) && down.has(e.to);
-                  const inUp = (e.to === sel || up.has(e.to)) && up.has(e.from);
-                  const c = inDown ? SERIES.unmitigated : inUp ? SERIES.baseline : isCp ? STATUS.bad : '#334155';
-                  const mk = inDown ? 2 : inUp ? 3 : isCp ? 1 : 0;
-                  const dim = !inDown && !inUp && !isCp;
-                  const mx = (x1 + x2) / 2;
-                  return <path key={i} d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2 - 2},${y2}`} fill="none" stroke={c} strokeWidth={dim ? 1 : 2} opacity={dim ? 0.45 : 0.95} markerEnd={`url(#arr${mk})`} strokeDasharray={e.rel.nature === 'preferential' ? '5 4' : undefined} />;
-                })}
-                {acts.filter((x) => visible(x.id)).map((x) => {
-                  const p = pos(x.id);
-                  const t = tone(x.id);
-                  const s = sc.byId[x.id];
-                  const fill = t === 'sel' ? '#0e3a47' : t === 'down' ? '#3a2014' : t === 'up' ? '#14254a' : '#0d1729';
-                  const stroke = t === 'sel' ? '#22d3ee' : t === 'down' ? SERIES.unmitigated : t === 'up' ? SERIES.baseline : s.critical && s.status !== 'Completed' ? '#7f2a3a' : '#213558';
-                  const unmet = an.readiness[x.id]?.conditions.some((c) => c.state === 'unmet');
-                  const done = s.status === 'Completed';
-                  return (
-                    <g key={x.id} transform={`translate(${p.x},${p.y})`} className="cursor-pointer" opacity={done && t === 'none' ? 0.55 : 1}
-                      onClick={(e) => { e.stopPropagation(); setFocusNode(x.id); }} onDoubleClick={() => openActivity(x.id)} onPointerDown={(e) => e.stopPropagation()}>
-                      <rect width={NW} height={NH} rx={x.type === 'milestone' ? 17 : 6} fill={fill} stroke={stroke} strokeWidth={t === 'sel' ? 2.5 : 1.5} />
-                      <text x={8} y={14} fill="#67e8f9" fontSize="10.5" fontFamily="monospace">{x.id}{x.keyMilestone ? ' ◆' : ''}</text>
-                      <text x={NW - 8} y={14} fill="#94a3b8" fontSize="9.5" textAnchor="end" fontFamily="monospace">{done ? 'done' : `TF ${s.totalFloat}`}</text>
-                      <text x={8} y={27} fill="#cbd5e1" fontSize="10">{x.name.length > 24 ? x.name.slice(0, 23) + '…' : x.name}</text>
-                      {unmet && <circle cx={NW - 6} cy={NH - 6} r={3.5} fill="#fcd34d" />}
-                    </g>
-                  );
-                })}
-              </g>
-            </svg>
-          </div>
-        </Card>
-
-        <div className="space-y-4 xl:sticky xl:top-16 xl:self-start">
-          <Card eyebrow="Selected activity" title={<span><span className="num text-cyan-300">{a.id}</span> {a.name}</span>}>
-            <div className="flex flex-wrap gap-1.5">
-              <StatusPill tone={sc.byId[sel].status === 'Completed' ? 'good' : 'info'}>{sc.byId[sel].status}</StatusPill>
-              {sc.byId[sel].critical && sc.byId[sel].status !== 'Completed' && <StatusPill tone="bad">Critical</StatusPill>}
-              <StatusPill tone="neutral">TF {sc.byId[sel].totalFloat ?? '—'} wd</StatusPill>
-            </div>
-            <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-lg bg-ink-850 p-2"><div className="num text-[18px] font-semibold text-white">{up.size}</div><div className="text-[10.5px] text-slate-500">upstream</div></div>
-              <div className="rounded-lg bg-ink-850 p-2"><div className="num text-[18px] font-semibold text-white">{down.size}</div><div className="text-[10.5px] text-slate-500">downstream</div></div>
-              <div className="rounded-lg bg-ink-850 p-2"><div className="num text-[18px] font-semibold text-white">{ms.length}</div><div className="text-[10.5px] text-slate-500">milestones</div></div>
-            </div>
-            <button className="btn mt-3 w-full justify-center" onClick={() => openActivity(sel)}>Open full activity panel</button>
-          </Card>
-          <Card eyebrow="Why is it scheduled here?" title="Driving chain">
-            <ol className="space-y-1 text-[12.5px]">
-              {chain.map((c, i) => (
-                <li key={i} className="flex items-center gap-2"><span className="num w-4 text-slate-600">{i + 1}</span>{byId.has(c) ? <><ActLink id={c} /><span className="truncate text-slate-400">{byId.get(c)!.name}</span></> : <span className="text-amber-200">{c}</span>}</li>
-              ))}
-            </ol>
-          </Card>
-          <Card eyebrow="Affected milestones" title="Downstream milestone exposure">
-            {ms.length === 0 ? <p className="text-[12.5px] text-slate-500">No key milestone downstream.</p> : (
-              <table className="tbl"><thead><tr><th>Milestone</th><th>Forecast</th><th className="text-right">TF</th></tr></thead>
-                <tbody>{ms.map((m) => <tr key={m.id}><td><ActLink id={m.id} /> <span className="text-slate-400">{m.name.slice(0, 26)}</span></td><td className="num whitespace-nowrap">{fmtDate(an.cal.dateOf(sc.byId[m.id].es))}</td><td className="num text-right">{sc.byId[m.id].totalFloat}</td></tr>)}</tbody>
-              </table>
-            )}
-          </Card>
-          <Card eyebrow="Blocking execution" title="Constraints on this chain">
-            <ul className="space-y-1.5 text-[12px]">
-              {blockers.map((b, i) => <li key={i} className={cx('rounded-md bg-ink-850 px-2.5 py-1.5', b.state === 'unmet' ? 'text-rose-200' : 'text-amber-200')}><span className="text-slate-500">{sel} · {b.family}:</span> {b.label}<div className="text-[11px] text-slate-500">{b.evidence}</div></li>)}
-              {downBlockers.slice(0, 8).map((d, i) => <li key={`d${i}`} className="rounded-md bg-ink-850 px-2.5 py-1.5 text-slate-300"><LinkedText text={`${d.id} · ${d.c.family}: ${d.c.label}`} /><div className="text-[11px] text-slate-500">{d.c.evidence}</div></li>)}
-              {blockers.length + downBlockers.length === 0 && <li className="text-slate-500">No unmet non-logic conditions on this chain.</li>}
-            </ul>
-          </Card>
+      <PageHeader title={t('Dependency Intelligence')}
+        subtitle={T.ar ? 'شبكة الأنشطة مبنية من العلاقات الفعلية في البرنامج. اختر نشاطاً لعرض سوابقه ولواحقه والأثر اللاحق حتى المعالم.' : 'The activity network, built from the actual relationships in the programme. Select an activity to see its predecessors, successors and downstream impact up to the milestones.'} />
+      <div className="card flex flex-wrap items-end gap-3 px-4 py-3">
+        <label><span className="label">{t('Activity')}</span>
+          <select className="input max-w-[320px]" value={sel ?? ''} onChange={(e) => setSel(e.target.value || null)} data-testid="dep-select">
+            <option value="">—</option>
+            {acts.map((a) => <option key={a.id} value={a.id}>{a.id} — {name(a)}</option>)}
+          </select>
+        </label>
+        <label><span className="label">{t('Schedule shown')}</span>
+          <select className="input" value={which} onChange={(e) => setWhich(e.target.value as Which)}>
+            <option value="forecast">{t('Current forecast')}</option>
+            <option value="unmitigated">{t('Scenario without intervention')}</option>
+            <option value="recovery">{t('Scenario with recovery')}</option>
+          </select>
+        </label>
+        <div><span className="label">{t('Show')}</span><Segmented value={mode} onChange={setMode} options={[{ value: 'all', label: t('Whole network') }, { value: 'trace', label: t('Trace selection') }]} /></div>
+        <div className="ms-auto flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-slate-600">
+          <span className="inline-flex items-center gap-1"><span className="h-0.5 w-5 bg-red-600" />{t('Critical path')}</span>
+          <span className="inline-flex items-center gap-1"><span className="h-0.5 w-5" style={{ background: C.um }} />{t('Downstream')}</span>
+          <span className="inline-flex items-center gap-1"><span className="h-0.5 w-5 bg-blue-300" />{t('Upstream')}</span>
+          <span className="inline-flex items-center gap-1"><svg width="20" height="4"><line x1="0" x2="20" y1="2" y2="2" stroke="#94a3b8" strokeDasharray="4 3" strokeWidth="2" /></svg>{t('preferential')}</span>
+          <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" />{t('Has blocked prerequisite')}</span>
+          <span className="inline-flex items-center gap-1"><span className="rounded bg-slate-100 px-1 text-[10.5px]">12</span>{t('Total float')}</span>
         </div>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
+        <div className="card h-[68vh] min-h-[460px] overflow-hidden" data-testid="network" dir="ltr">
+          <ReactFlow nodes={nodes} edges={flowEdges} nodeTypes={nodeTypes} onNodeClick={(_, n) => setSel(n.id)} onPaneClick={() => mode === 'all' && setSel(null)}
+            minZoom={0.15} maxZoom={1.6} nodesConnectable={false} elementsSelectable>
+            <Background color="#e5e9f0" gap={22} />
+            <Controls showInteractive={false} position={ar ? 'bottom-right' : 'bottom-left'} />
+          </ReactFlow>
+        </div>
+
+        <Card title={selAct ? <span><span className="mono" dir="ltr">{selAct.id}</span> {name(selAct)}</span> : t('Network')} className="max-h-[68vh] overflow-y-auto">
+          {!selAct ? <p className="text-[13px] text-slate-500">{t('Select an activity to trace its logic.')}</p> : (
+            <div className="space-y-4 text-[13px]" data-testid="dep-panel">
+              <div className="flex flex-wrap items-center gap-2">
+                {sched.byId[selAct.id].critical && statusOf(selAct, true) !== 'Completed' && <CritTag />}
+                <span className="text-slate-600">{t('Total float')}: <span className="num font-medium text-slate-900">{sched.byId[selAct.id].totalFloat ?? '—'}</span></span>
+                <button className="btn ms-auto" onClick={() => openActivity(selAct.id)}>{t('Open activity')}</button>
+              </div>
+              <div className="rounded-md bg-orange-50 p-3">
+                <div className="font-semibold text-slate-900">{t('Downstream impact')}</div>
+                <p className="text-slate-700"><span className="num font-semibold">{down.size}</span> {t('activities affected downstream')} · <span className="num font-semibold">{msIds.length}</span> {t('milestones reached')}</p>
+                <ul className="mt-2 space-y-1">
+                  {msIds.map((id) => {
+                    const row = an.milestones.find((m) => m.id === id);
+                    const s = sched.byId[id];
+                    return (
+                      <li key={id} className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
+                        <ActLink id={id} /> <span className="text-slate-700">{name(acts.find((a) => a.id === id))}</span>
+                        <span className="ms-auto num">{d(an.cal.dateOf(s.es))}</span>
+                        {row && <DeltaWd n={s.es - an.baseline.byId[id].es} />}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+              <div>
+                <div className="mb-1 font-semibold text-slate-900">{t('Predecessors')}</div>
+                {preds.map((e) => <div key={e.from} className="flex items-center gap-1.5"><button onClick={() => setSel(e.from)} className="link-id" dir="ltr">{e.from}</button><span className="truncate text-slate-600">{name(acts.find((a) => a.id === e.from))}</span><span className="ms-auto mono text-[11px] text-slate-400" dir="ltr">{e.rel.type}{e.rel.lag ? (e.rel.lag > 0 ? '+' : '') + e.rel.lag : ''}</span>{sched.byId[sel!].driver.ref === e.from && <span className="chip bg-blue-50 text-blue-800 ring-blue-200">{t('Driver')}</span>}</div>)}
+                {!preds.length && <div className="text-slate-400">—</div>}
+              </div>
+              <div>
+                <div className="mb-1 font-semibold text-slate-900">{t('Successors')}</div>
+                {succs.map((e) => <div key={e.to} className="flex items-center gap-1.5"><button onClick={() => setSel(e.to)} className="link-id" dir="ltr">{e.to}</button><span className="truncate text-slate-600">{name(acts.find((a) => a.id === e.to))}</span></div>)}
+                {!succs.length && <div className="text-slate-400">—</div>}
+              </div>
+              {driving.length > 0 && (
+                <div>
+                  <div className="mb-1 font-semibold text-slate-900">{t('Driving path to completion')}</div>
+                  <p className="text-[12px] leading-relaxed text-slate-600" dir="ltr">{[sel, ...driving].join(' → ')}</p>
+                  <p className="mt-1 text-[12px] text-slate-500">{T.ar ? 'كل نشاط في هذه السلسلة يبدأ مباشرة بعد سابقه؛ التأخير هنا ينتقل دون امتصاص.' : 'Each activity in this chain starts as soon as the previous one allows; a delay here passes along without being absorbed.'}</p>
+                </div>
+              )}
+              {rd && rd.conditions.some((c) => c.status !== 'Ready') && (
+                <div>
+                  <div className="mb-1 font-semibold text-slate-900">{t('Readiness')}</div>
+                  {rd.conditions.filter((c) => c.status !== 'Ready').map((c) => (
+                    <div key={c.ref} className="mb-1 flex items-start gap-1.5 text-[12.5px]"><ReadyBadge s={c.status} compact /><span><Ref id={c.ref} /> <span className="text-slate-600">{cat(c.category)} — {L(c.label)}</span></span></div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </Card>
       </div>
     </div>
   );

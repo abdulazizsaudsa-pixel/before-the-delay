@@ -1,111 +1,102 @@
 'use client';
 
-import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
-import { Network } from 'lucide-react';
-import { useAnalysis, useApp } from '@/state/AppState';
-import { Card, Empty, LinkedText, PageHeader, SeverityBadge } from '@/components/ui';
-import { RULE_LABEL, type RuleId, type Severity } from '@/modules/risk/rules';
-import { cx, fmtDate } from '@/utils/format';
-
-const SEVS: Severity[] = ['Critical', 'High', 'Medium', 'Low'];
+import { useMemo, useState } from 'react';
+import { useApp, useAnalysis } from '@/state/AppState';
+import { useT } from '@/i18n/useT';
+import { ActLink, Card, PageHeader, Ref, SevBadge } from '@/components/ui';
+import { RULES, type RuleId, type Severity } from '@/modules/risk/rules';
+import { cx } from '@/utils/format';
 
 export default function RisksPage() {
   const an = useAnalysis();
-  const { risks, focusRisk, setFocusRisk, setFocusNode } = useApp();
-  const [sev, setSev] = useState<'All' | Severity>('All');
-  const [rule, setRule] = useState<'All' | RuleId>('All');
-  const [disc, setDisc] = useState<string>('All');
-
-  const filtered = risks.filter((r) => (sev === 'All' || r.severity === sev) && (rule === 'All' || r.rule === rule) && (disc === 'All' || r.discipline === disc));
-  const selected = risks.find((r) => r.id === focusRisk) ?? filtered[0] ?? null;
-  useEffect(() => { if (!focusRisk && risks[0]) setFocusRisk(risks[0].id); }, [focusRisk, risks, setFocusRisk]);
-  const byRule = useMemo(() => {
-    const m = new Map<RuleId, number>();
-    for (const r of risks) m.set(r.rule, (m.get(r.rule) ?? 0) + 1);
-    return m;
-  }, [risks]);
-  const disciplines = [...new Set(risks.map((r) => r.discipline))];
+  const { warnings } = useApp();
+  const T = useT();
+  const { t, L, d, party } = T;
+  const [sev, setSev] = useState<'all' | Severity>('all');
+  const [rule, setRule] = useState<'all' | RuleId>('all');
+  const [open, setOpen] = useState<string | null>(null);
+  const list = useMemo(() => warnings.filter((w) => (sev === 'all' || w.severity === sev) && (rule === 'all' || w.rule === rule)), [warnings, sev, rule]);
+  const count = (s: Severity) => warnings.filter((w) => w.severity === s).length;
 
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="03 · Hidden Risk Detector" title="Conditions that will become delays"
-        subtitle="A deterministic rule engine compares the reported programme with the constraint-aware forecast, the readiness assessment and the procurement, interface and site registers. Every risk names the data that triggered it; resolution dates are the latest start that still protects completion." />
+      <PageHeader title={t('Risk & Early Warning')}
+        subtitle={T.ar ? `${warnings.length} إنذاراً مبكراً من ${Object.keys(RULES).length} قواعد ثابتة، مقيّمة على ${an.hasScenario ? 'السيناريو المحدد دون تدخل' : 'التوقع الحالي'}. كل إنذار يذكر ما حدث، والدليل، والمتأثر، وسبب أهميته، والإجراء، والمسؤول.` : `${warnings.length} early warnings from ${Object.keys(RULES).length} fixed rules, evaluated on ${an.hasScenario ? 'the selected scenario without intervention' : 'the current forecast'}. Each states what happened, the evidence, what is affected, why it matters, the action to consider and who owns it.`} />
 
-      <div id="risk-summary" className="grid gap-3 md:grid-cols-[repeat(4,minmax(0,1fr))_2fr]">
-        {SEVS.map((s) => (
-          <button key={s} onClick={() => setSev(sev === s ? 'All' : s)} className={cx('card px-4 py-3 text-left transition hover:border-cyan-500/40', sev === s && 'border-cyan-500/60')}>
-            <SeverityBadge s={s} />
-            <div className="num mt-2 text-[24px] font-semibold text-white">{risks.filter((r) => r.severity === s).length}</div>
-            <div className="text-[11.5px] text-slate-500">{s === 'Critical' ? 'On the critical path & completion beyond contract' : s === 'High' ? `TF ≤ ${an.data.meta.nearCriticalThreshold} wd` : s === 'Medium' ? 'TF ≤ 40 wd' : 'Float available'}</div>
-          </button>
-        ))}
-        <div className="card px-4 py-3">
-          <div className="h-eyebrow mb-2">Detections by rule</div>
-          <div className="grid grid-cols-1 gap-x-4 gap-y-0.5 text-[11.5px] sm:grid-cols-2">
-            {(Object.keys(RULE_LABEL) as RuleId[]).map((k) => (
-              <button key={k} onClick={() => setRule(rule === k ? 'All' : k)} className={cx('flex justify-between gap-2 rounded px-1 text-left hover:bg-ink-800', rule === k ? 'text-cyan-200' : 'text-slate-400')}>
-                <span className="truncate">{RULE_LABEL[k]}</span><span className="num text-slate-200">{byRule.get(k) ?? 0}</span>
+      <div className="card flex flex-wrap items-end gap-3 px-4 py-3">
+        <div className="flex flex-wrap gap-1.5">
+          {(['all', 'Critical', 'High', 'Medium', 'Low'] as const).map((s) => (
+            <button key={s} onClick={() => setSev(s)} className={cx('rounded-md border px-2.5 py-1 text-[12.5px]', sev === s ? 'border-navy-900 bg-navy-900 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50')} data-testid={`sev-${s}`}>
+              {s === 'all' ? `${t('All')} (${warnings.length})` : `${T.sev(s)} (${count(s)})`}
+            </button>
+          ))}
+        </div>
+        <label><span className="label">{t('Rule')}</span>
+          <select className="input" value={rule} onChange={(e) => setRule(e.target.value as typeof rule)}>
+            <option value="all">{t('All')}</option>
+            {(Object.keys(RULES) as RuleId[]).map((r) => <option key={r} value={r}>{r} — {L(RULES[r].title)}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <div className="space-y-3" data-testid="warnings">
+        {list.map((w) => {
+          const expanded = open === w.id || list.length <= 3 || list.indexOf(w) < 3;
+          return (
+            <article key={w.id} className={cx('card border-s-4', w.severity === 'Critical' ? 'border-s-red-600' : w.severity === 'High' ? 'border-s-amber-500' : w.severity === 'Medium' ? 'border-s-yellow-400' : 'border-s-slate-300')} data-testid="warning">
+              <button className="flex w-full flex-wrap items-start gap-3 px-4 py-3 text-start" onClick={() => setOpen(open === w.id ? null : w.id)}>
+                <SevBadge s={w.severity} />
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold text-slate-900">{L(w.title)}</div>
+                  <div className="mt-0.5 text-[12px] text-slate-500"><span className="mono" dir="ltr">{w.id}</span> · {w.rule} {L(RULES[w.rule].title)} · {t('Owner')}: {party(w.owner)}</div>
+                </div>
+                <div className="text-end text-[12px]">
+                  <div className="text-slate-500">{t('Resolve by')}</div>
+                  <div className={cx('font-semibold num', w.resolveBy ? 'text-slate-900' : 'text-red-700')}>{w.resolveBy ? d(w.resolveBy) : t('Act now')}</div>
+                </div>
               </button>
-            ))}
-          </div>
-        </div>
+              {expanded && (
+                <div className="grid gap-x-6 gap-y-3 border-t border-line px-4 py-3 text-[13px] md:grid-cols-2">
+                  <Field n={1} title={t('What happened')}>{L(w.whatHappened)}</Field>
+                  <Field n={2} title={t('Evidence')}>
+                    <ul className="list-disc space-y-0.5 ps-4 text-slate-700">{w.evidence.map((e, i) => <li key={i}>{L(e)}</li>)}</ul>
+                  </Field>
+                  <Field n={3} title={t('Affected')}>
+                    <div className="flex flex-wrap gap-2">{w.affected.map((id) => <ActLink key={id} id={id} withName />)}</div>
+                    {w.milestones.length > 0 && <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[12.5px]"><span className="text-slate-500">{t('Milestones')}:</span>{w.milestones.map((m) => <ActLink key={m} id={m} />)}</div>}
+                  </Field>
+                  <Field n={4} title={t('Why it matters')}>{L(w.whyItMatters)}</Field>
+                  <Field n={5} title={t('Recommended action')}>{L(w.action)}</Field>
+                  <Field n={6} title={t('Owner')}>{party(w.owner)}
+                    <div className="mt-1 text-[12px] text-slate-500">{t('Severity rule')}: {L(w.severityBasis)}</div>
+                    <div className="text-[12px] text-slate-500">{t('Resolve by')}: {t('Latest date to act without moving completion (late start of the affected activity).')}</div>
+                  </Field>
+                  <div className="md:col-span-2 text-[12px] text-slate-500">{t('Sources')}: <span className="inline-flex flex-wrap gap-1.5">{[...new Set(w.sources)].map((s) => <Ref key={s} id={s} />)}</span></div>
+                </div>
+              )}
+            </article>
+          );
+        })}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        <Card pad={false} title={`Risk register — ${filtered.length} of ${risks.length}`} right={
-          <div className="flex flex-wrap gap-2">
-            <select aria-label="Rule" className="input text-[12px]" value={rule} onChange={(e) => setRule(e.target.value as RuleId)}>
-              <option value="All">All rules</option>{(Object.keys(RULE_LABEL) as RuleId[]).map((k) => <option key={k} value={k}>{RULE_LABEL[k]}</option>)}
-            </select>
-            <select aria-label="Discipline" className="input text-[12px]" value={disc} onChange={(e) => setDisc(e.target.value)}>
-              <option value="All">All disciplines</option>{disciplines.map((d) => <option key={d}>{d}</option>)}
-            </select>
-            {(sev !== 'All' || rule !== 'All' || disc !== 'All') && <button className="btn" onClick={() => { setSev('All'); setRule('All'); setDisc('All'); }}>Clear</button>}
-          </div>
-        }>
-          {filtered.length === 0 ? <div className="p-4"><Empty title="No risks match the filters" /></div> : (
-            <div className="max-h-[68vh] overflow-auto">
-              <table className="tbl">
-                <thead><tr><th>ID</th><th>Severity</th><th>Risk</th><th>Activity</th><th>Discipline</th><th className="text-right">TF</th><th>Resolve by</th></tr></thead>
-                <tbody>
-                  {filtered.map((r) => (
-                    <tr key={r.id} onClick={() => setFocusRisk(r.id)} className={cx('cursor-pointer', selected?.id === r.id && '!bg-cyan-500/10')}>
-                      <td className="num text-slate-400">{r.id}</td>
-                      <td><SeverityBadge s={r.severity} /></td>
-                      <td className="min-w-[280px]"><div className="text-[11px] text-slate-500">{RULE_LABEL[r.rule]}</div>{r.description}</td>
-                      <td className="num text-cyan-300">{r.activityId}</td>
-                      <td className="whitespace-nowrap text-slate-400">{r.discipline}</td>
-                      <td className={cx('num text-right', r.totalFloat !== null && r.totalFloat <= 0 && 'text-rose-300')}>{r.totalFloat ?? '—'}</td>
-                      <td className="num whitespace-nowrap">{fmtDate(r.requiredResolution)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
+      <Card title={t('How warnings are generated')} pad={false}>
+        <table className="tbl">
+          <thead><tr><th>{t('Rule')}</th><th>{t('Name')}</th><th>{T.ar ? 'الشرط' : 'Test'}</th></tr></thead>
+          <tbody>{(Object.keys(RULES) as RuleId[]).map((r) => <tr key={r}><td className="mono">{r}</td><td className="whitespace-nowrap font-medium">{L(RULES[r].title)}</td><td>{L(RULES[r].test)}</td></tr>)}</tbody>
+        </table>
+        <p className="border-t border-line px-4 py-2 text-[12px] text-slate-500">{T.ar
+          ? 'الخطورة: حرج = لا فائض والإنجاز بعد التاريخ التعاقدي؛ مرتفع = على المسار الحرج أو فائض ≤ 15 يوم عمل؛ متوسط = فائض حتى 40؛ منخفض = أكثر من 40. لا توجد درجات أو أوزان مخفية.'
+          : 'Severity: Critical = no float and completion after the contractual date; High = on the critical path or float ≤ 15 wd; Medium = float up to 40 wd; Low = more than 40 wd. There are no hidden scores or weights.'}</p>
+      </Card>
+    </div>
+  );
+}
 
-        <div id="risk-detail" className="xl:sticky xl:top-16 xl:self-start">
-          {selected ? (
-            <Card eyebrow={`${selected.id} · ${RULE_LABEL[selected.rule]}`} title={<LinkedText text={selected.description} />} right={<SeverityBadge s={selected.severity} />}>
-              <dl className="grid grid-cols-[130px_1fr] gap-x-3 gap-y-3 text-[12.5px]">
-                <dt className="text-slate-500">Affected activity</dt><dd><LinkedText text={`${selected.activityId} — ${an.data.activities.find((a) => a.id === selected.activityId)?.name}`} /></dd>
-                <dt className="text-slate-500">Root cause</dt><dd className="text-slate-200"><LinkedText text={selected.rootCause} /></dd>
-                <dt className="text-slate-500">Downstream impact</dt><dd className="text-slate-200"><LinkedText text={selected.downstreamImpact} /></dd>
-                <dt className="text-slate-500">Severity basis</dt><dd className="text-slate-300">Total float {selected.totalFloat ?? 'n/a'} wd in scenario; completion {an.unmitigated.projectFinish > an.contractIdx ? 'beyond' : 'within'} contract</dd>
-                <dt className="text-slate-500">Recommended action</dt><dd className="text-teal-100"><LinkedText text={selected.recommendedAction} /></dd>
-                <dt className="text-slate-500">Responsible</dt><dd>{selected.discipline}</dd>
-                <dt className="text-slate-500">Resolve by</dt><dd><span className="num font-semibold text-white">{fmtDate(selected.requiredResolution)}</span><div className="text-[11.5px] text-slate-500">{selected.resolutionBasis}</div></dd>
-                <dt className="text-slate-500">Evidence</dt><dd><ul className="space-y-0.5 text-slate-300">{selected.evidence.map((e, i) => <li key={i} className="num text-[11.5px]">• {e}</li>)}</ul></dd>
-                <dt className="text-slate-500">Source data</dt><dd className="flex flex-wrap gap-1">{[...new Set(selected.sources)].map((s) => <span key={s} className="chip text-slate-300 ring-line"><LinkedText text={s} /></span>)}</dd>
-                <dt className="text-slate-500">Milestones</dt><dd className="flex flex-wrap gap-1">{selected.impactedMilestones.length ? selected.impactedMilestones.map((m) => <span key={m} className="chip text-slate-300 ring-line"><LinkedText text={m} /></span>) : <span className="text-slate-500">None downstream</span>}</dd>
-              </dl>
-              <Link href="/dependencies/" onClick={() => setFocusNode(selected.activityId)} className="btn mt-4"><Network size={13} /> Trace downstream in dependency network</Link>
-            </Card>
-          ) : <Card><Empty title="No risk selected" /></Card>}
-        </div>
-      </div>
+function Field({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <div className="mb-0.5 flex items-center gap-1.5 text-[12px] font-semibold text-slate-500"><span className="grid h-4 w-4 place-items-center rounded-full bg-slate-200 text-[10px] text-slate-700">{n}</span>{title}</div>
+      <div className="text-slate-800">{children}</div>
     </div>
   );
 }

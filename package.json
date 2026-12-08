@@ -12,6 +12,7 @@
     "build:standalone": "node standalone/build.mjs"
   },
   "dependencies": {
+    "@xyflow/react": "^12.12.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.89.0",
     "next": "^15.5.29",

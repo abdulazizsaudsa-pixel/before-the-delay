@@ -64,6 +64,12 @@ export type ActivityType = 'task' | 'milestone';
 export interface Activity {
   id: string;
   name: string;
+  /** Arabic activity name (Arabic RTL interface). */
+  nameAr: string;
+  /** Party responsible for delivering the activity (fictional). */
+  responsible: string;
+  /** Marks civil-to-systems handover activities (feeds the "Site handover" readiness check). */
+  isHandover?: boolean;
   wbs: string;
   phase: Phase;
   discipline: Discipline;
@@ -123,9 +129,17 @@ export interface ProjectMeta {
 export type ProcInspection = 'Not Inspected' | 'Inspection Scheduled' | 'Passed' | 'NCR Raised';
 export type ProcAcceptance = 'Not Delivered' | 'Pending Acceptance' | 'Accepted' | 'Rejected';
 
+export type SubmittalStatus = 'Approved' | 'Approved with comments' | 'Under review' | 'Not submitted';
+
 export interface ProcurementPackage {
   id: string;
+  /** Technical submittal / material approval status. */
+  approvalStatus: SubmittalStatus;
+  owner: string;
+  descriptionAr: string;
   package: string;
+  packageAr: string;
+  notesAr: string;
   description: string;
   discipline: Discipline;
   supplyActivity: string; // activity that represents the supply
@@ -146,11 +160,15 @@ export type InterfaceStatus = 'Open' | 'In Review' | 'Agreed' | 'Closed';
 
 export interface InterfaceItem {
   id: string;
+  owner: string;
+  descriptionAr: string;
   description: string;
   disciplines: Discipline[];
   providingParty: string;
   receivingParty: string;
   requiredInformation: string;
+  requiredInformationAr: string;
+  notesAr: string;
   status: InterfaceStatus;
   requiredBy: string; // ISO — required resolution date
   forecastResolution: string; // ISO — current forecast closure
@@ -160,20 +178,71 @@ export interface InterfaceItem {
   notes: string;
 }
 
-export type ConstraintKind = 'Site Access' | 'Engineering Approval' | 'Permit' | 'Handover Condition';
-export type ConstraintStatus = 'Open' | 'In Progress' | 'Resolved';
+/**
+ * READINESS & CONSTRAINT REGISTER
+ * Seven readiness categories are evaluated for every open activity. Four are
+ * held as editable register items; three are derived from other data:
+ *   Material availability  ← procurement register
+ *   Interface clearance    ← interface register
+ *   Predecessor completion ← schedule logic
+ * "Site handover" combines the handover activities in the logic with any
+ * register items raised under that category.
+ */
+export type ReadinessCategory =
+  | 'Site handover'
+  | 'Approved drawings'
+  | 'Material availability'
+  | 'Permits and access'
+  | 'Interface clearance'
+  | 'Resource availability'
+  | 'Predecessor completion';
 
-export interface SiteConstraint {
+export const READINESS_CATEGORIES: ReadinessCategory[] = [
+  'Site handover', 'Approved drawings', 'Material availability', 'Permits and access',
+  'Interface clearance', 'Resource availability', 'Predecessor completion',
+];
+/** Categories maintained directly in the register (the rest are derived). */
+export const REGISTER_CATEGORIES: ReadinessCategory[] = ['Site handover', 'Approved drawings', 'Permits and access', 'Resource availability'];
+
+export type ReadyStatus = 'Ready' | 'Pending' | 'Blocked';
+
+export interface ReadinessItem {
   id: string;
-  kind: ConstraintKind;
+  category: ReadinessCategory;
+  activityIds: string[];
   description: string;
-  location: string;
-  owner: Discipline;
-  status: ConstraintStatus;
-  affectedActivities: string[];
-  /** Forecast date the constraint will be lifted. */
-  forecastRelease: string;
-  notes: string;
+  descriptionAr: string;
+  status: ReadyStatus;
+  owner: string;
+  /** Forecast date the constraint will be cleared (due date). */
+  dueDate: string;
+  comments: string;
+  location?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Recovery actions (user-created)                                     */
+/* ------------------------------------------------------------------ */
+
+export type ActionStatus = 'Proposed' | 'Approved' | 'In progress' | 'Completed' | 'Rejected';
+export type ActionKind = 'clear-constraint' | 'add-resources' | 'technical-measure';
+
+export interface RecoveryAction {
+  id: string;
+  kind: ActionKind;
+  description: string;
+  /** Arabic text for seeded / generated actions; dropped when the description is edited. */
+  descriptionAr?: string;
+  responsible: string;
+  targetDate: string;
+  /** clear-constraint: register / procurement / interface ID. technical-measure: RM-xx. */
+  relatedRef?: string;
+  /** add-resources: the activity and the crew increase (%). */
+  activityId?: string;
+  extraCrewPct?: number;
+  /** Planner's own estimate (wd) — compared with the engine's calculated benefit. */
+  expectedBenefit: number;
+  status: ActionStatus;
 }
 
 /* ------------------------------------------------------------------ */

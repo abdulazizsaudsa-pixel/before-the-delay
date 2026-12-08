@@ -1,21 +1,23 @@
 import type { Metadata } from 'next';
-import { Inter, JetBrains_Mono } from 'next/font/google';
+import { IBM_Plex_Sans_Arabic, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
+import '@xyflow/react/dist/style.css';
 import { AppStateProvider } from '@/state/AppState';
 import { Shell } from '@/components/Shell';
 
-const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
-const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
+// IBM Plex Sans Arabic carries matching Latin and Arabic glyphs, so both languages share one typeface.
+const sans = IBM_Plex_Sans_Arabic({ subsets: ['arabic', 'latin'], weight: ['400', '500', '600', '700'], variable: '--font-sans' });
+const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono' });
 
 export const metadata: Metadata = {
   title: 'Before The Delay — Predictive Railway Project Intelligence',
-  description: 'Independent professional case study using fictional railway project data. See the delay before it happens.',
+  description: 'Independent demonstration using fictional railway project data. See the delay before it happens.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${mono.variable}`}>
-      <body className="font-sans" style={{ fontFamily: 'var(--font-inter), ui-sans-serif, system-ui' }}>
+    <html lang="en" dir="ltr" className={`${sans.variable} ${mono.variable}`}>
+      <body className="font-sans">
         <AppStateProvider>
           <Shell>{children}</Shell>
         </AppStateProvider>

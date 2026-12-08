@@ -4,23 +4,26 @@
 **Independent Professional Case Study** · Prepared by **Abdulaziz Alotaibi**
 Focus: railway project planning, scheduling, project controls and systems integration.
 
-> This application is an independent demonstration built using fictional railway project data. It is not affiliated with SYSTRA or any railway operator, and its outputs are illustrative rather than validated forecasts.
+> **Riyadh Metro – Northern Extension (Illustrative Case Study).** All data is illustrative and fictional. This application is an independent demonstration. It is not affiliated with SYSTRA, any Riyadh Metro operator or any real project, and its outputs are illustrative calculations, not validated forecasts.
+
+The interface is fully bilingual: **English** and **Arabic (RTL)**. Switch language from the top bar.
 
 ---
 
 ## What it shows
 
-Traditional reporting tells management what has already happened. This application shows the conditions that will affect delivery **before** they appear as schedule delay. It keeps three measures separate:
+A programme can look healthy on reported progress while the conditions needed to start the next work are not in place. This application keeps three measures apart and links the missing conditions into the CPM network, so their effect shows up as dates rather than as comments.
 
-| Measure | Source | Fictional demo value at data date |
+| Measure | Source | Demo value at data date (29 Nov 2026) |
 |---|---|---|
-| **Reported progress** | Contractor monthly report | 69.3 % |
-| **Physical progress** | Independently verified quantities | 67.6 % |
-| **Execution Readiness Index** | Prerequisites for work due in the next 90 working days | 60 % |
+| Planned progress | Baseline, budget-weighted | 72.4 % |
+| Reported progress | Contractor's monthly report | 69.3 % (−3.1 points) |
+| Verified progress | Independently measured quantities | 67.6 % |
+| Execution Readiness Index | 7 readiness categories for work due in the next 90 working days | 58 % |
 
-The contractor's statused programme finishes **11 Apr 2028**, inside the contractual date (30 Apr 2028). When verified progress and the procurement, interface and site constraints are linked into the network, completion moves to **24 May 2028**: 28 working days of hidden slippage. The driving path also changes, from signalling Lot 2 supply to **NE2 fit-out → NE2 handover → signalling installation**.
+**The demo story.** The contractor's statused programme finishes on **11 Apr 2028**, inside the contractual date of 30 Apr 2028. The NE2 civil handover, however, depends on fit-out work that is verified at 70 % (reported 92 %), plus an open roof rework and an HVAC interface. Once those conditions are part of the network, the current forecast moves to **24 May 2028**, 15 working days late. The critical path now runs NE2 fit-out → NE2 handover → signalling installation → testing → revenue service. The seeded recovery plan brings completion back to 24 Apr 2028. One proposed action is **not** applied, because its interface prerequisite (IF-002) is not agreed.
 
-All of these figures are calculated by the engine. None of them are typed into the interface.
+Every figure on screen is calculated by the engine. None are typed into the interface.
 
 ## Quick start
 
@@ -28,131 +31,156 @@ Requirements: Node.js 18.18+ (tested on Node 22) and npm.
 
 ```bash
 npm install
-npm run dev          # http://localhost:3000
-npm test             # 29 unit tests for the calculation engine
-npm run typecheck    # TypeScript, strict mode
-npm run build && npm start      # production build
-STATIC_EXPORT=1 npm run build   # static site in ./out (any static web host)
+npm run dev                     # http://localhost:3000
+npm test                        # 47 unit tests (engine, readiness, actions, warnings)
+npm run typecheck               # TypeScript strict
+STATIC_EXPORT=1 npm run build   # static site in ./out, for any static host
+npm run build:standalone        # single self-contained HTML file in ./dist-standalone
 ```
 
-There is no database, no paid API and no AI service. The scenario state is kept in the browser's `localStorage`.
+There is no backend, database, paid API or AI service. All state (edits, register changes, levers, actions and language) is saved in the browser's `localStorage` under `before-the-delay.v2`. **Reset demo data** in the top bar restores the original dataset.
 
-## Pages
+## Modules
 
-| # | Page | What it does |
+| | Page | What it does |
 |---|---|---|
-| 01 | **Executive Intelligence** | KPIs (planned, reported, physical, readiness, open constraints, critical activities and interfaces, hidden slippage, next milestone), S-curve, progress vs readiness, the "two versions of the truth" completion comparison, milestone timeline, discipline breakdown, top 5 risks, management attention. |
-| 02 | **Schedule Intelligence** | All 60 activities with the full column set. Interactive Gantt (baseline vs forecast, float, data date, contract line, zoom). Filters for discipline, phase, status, criticality, schedule and text search. Clicking an activity opens a panel with dates for each schedule, readiness conditions, logic, constraints, the engine's audit trail and downstream impact. |
-| 03 | **Hidden Risk Detector** | Ten deterministic rules. Each risk gives its ID, description, activity, root cause, downstream impact, severity, action, responsible discipline, resolve-by date (the activity's late start), evidence values and source references. |
-| 04 | **Dependency Intelligence** | Layered, pannable and zoomable network. Highlights predecessors and successors, the critical-path links and nodes with unmet readiness. Side panels show the driving chain, affected milestones and blocking constraints. |
-| 05 | **Future Impact Simulator** | Levers for civil handover delay, engineering approval delay, procurement delay and resource availability, plus resequencing, parallel working and recovery measures. Compares four scenarios: baseline, reported, unmitigated and recovery. Lists the affected activities and states the assumptions and limitations. Includes a full audit trail. |
-| 06 | **Recovery Planning** | Four recovery strategies, each recalculated through CPM. Nine measures, each with intervention, affected activities, impact (standalone and marginal), dependencies, assumptions, introduced risks and prerequisites checked against the data. |
-| 07 | **Interface & Procurement Control** | Interface register showing the schedule consequence of each item. Procurement register with required-on-site date, margin and delivery risk based on float, and a procurement-to-installation timeline. |
-| 08 | **Executive Report** | An eight-section management report generated from the scenario currently selected. **Export to PDF** uses the browser's print engine with an A4 print stylesheet; choose "Save as PDF". |
-| — | **Demo Mode** | Button in the top bar. Guided eight-step storyline (below) whose narration is computed live. |
-| — | **Presentation mode** | Hides the navigation chrome for screen sharing. |
-| — | **Portfolio Presentation** | `/presentation`. Ten slides covering the problem, solution, methodology, scheduling logic, demonstration scenario, results and management value. Arrow keys navigate. |
-| — | **About** | Case-study credentials and disclaimer. |
-
-### Demo Mode storyline
-1. The project looks healthy on reported progress and the reported programme.
-2. Mismatch: execution readiness of 60 % against reported progress of 69 %. The constraint-aware forecast passes the contractual date.
-3. The Hidden Risk Detector opens (27 risks, 10 critical).
-4. The NE2 civil handover constraint is selected. Fit-out is reported at 92 % but verified at 70 %; the roof rework and HVAC interface are open.
-5. Dependency Intelligence traces 18 downstream activities and 4 milestones.
-6. The simulator adds a further 20 wd to the NE2 handover. Revenue Service moves to 21 Jun 2028 (35 wd beyond contract).
-7. A recovery strategy is applied: RM-01, RM-03, RM-08 and RM-05. RM-07 is refused because IF-002 has not been agreed.
-8. Recalculated: Revenue Service on 19 Mar 2028, 65 wd recovered and back inside the contractual date. The report reflects this scenario.
+| A | **Executive Overview** | Calculated KPIs. Planned vs reported vs verified progress, with the variance in points. Forecast vs baseline and contract completion. Critical-path status and change. Open constraints. High-priority warnings. Upcoming milestones. S-curve. Discipline breakdown. A plain-language management summary generated from the results. |
+| B | **Project Schedule** | All 60 activities in table and Gantt views. Columns: ID, WBS, name, discipline, planned, actual and forecast dates, original and remaining duration, reported and verified progress, total float, critical flag and responsible party. Filters for discipline, status, criticality, displayed schedule and search. **Inline editing** of actual dates, reported and verified progress and remaining duration triggers a full recalculation. A toast shows how each programme's finish moved. |
+| C | **Readiness & Constraints** | A matrix of 7 categories for each upcoming activity, each Ready, Pending or Blocked, plus a score and what blocks the start. An editable **constraint register** (status, owner, due date, comments, and add/delete). A non-Ready register item becomes a start-no-earlier-than constraint on its activities. |
+| D | **Dependency Intelligence** | Network built with **@xyflow/react** from the real relationships. Critical path, predecessor and successor tracing, preferential vs mandatory links, float per node and blocked-prerequisite markers. The side panel shows the driving chain, affected milestones and blockers. |
+| E | **Risk & Early Warning** | Ten transparent rules (R01–R10, listed on the page). Each warning states **what happened, the evidence, affected activities and milestones, why it matters, the recommended action, the owner** and a resolve-by date. Its severity basis is shown. |
+| F | **Impact Simulator** | Levers: civil handover delay (default A4110, used as +14), signalling material delay (+10), design approval delay (+7), resource availability, and a test for added crew. Compares **Baseline, Current forecast, Without intervention and With recovery** for completion, milestones and float changes. |
+| G | **Recovery Planning** | Action plan CRUD: description, kind, responsible, target date, related constraint/option, expected benefit and status. The **calculated** benefit is shown standalone and within the plan, next to the owner's estimate. A library of 9 technical options, each with prerequisites checked against the data. |
+| H | **Procurement & Interfaces** | Editable procurement packages (approval, delivery, acceptance) and interface items. Both are linked to the activities they hold, with the schedule consequence shown. |
+| I | **Management Report** | Eight sections: status, progress, forecast completion, critical path, top risks, open constraints, milestone impacts and recommended actions. **Export PDF** uses the browser's print engine with an A4 stylesheet, in English or Arabic. |
+| — | **Guided demo** | The top-bar **Demo** button runs a 9-step story with live narration: status → readiness warning → the NE2 handover activity → readiness matrix → dependency trace → critical path → +14 handover scenario → recovery plan → report. |
+| — | **About** | Disclaimer, data scope and assumptions. |
 
 ## Calculation engine (`src/modules`)
 
-The engine is plain TypeScript with no dependency on React. It is separated from the UI and unit-tested.
+The engine is plain TypeScript with no React imports. The UI only renders its output.
 
-**Calendar** (`scheduling/calendar.ts`). A configurable working-day calendar. The default is the KSA working week (Sunday–Thursday) with public-holiday exceptions. All arithmetic uses integer working-day indices, with activities occupying `[ES, EF)`, so durations, lags and float never include non-working days.
+**Calendar** (`scheduling/calendar.ts`). KSA working week, Sunday–Thursday, plus public holidays; the calendar is shown on the About page. Calculations use integer working-day indices, with activities occupying `[ES, EF)`.
 
 **CPM** (`scheduling/cpm.ts`)
-- *Topological sort* (Kahn's algorithm) with detection of logic loops and unknown predecessors.
-- *Forward pass*: `ES = max(data date, relationship-driven start, SNET constraint)`, `EF = ES + duration`. Supports **FS** (primary) and **SS, FF, SF** with lags and leads.
-- *Progress (retained logic)*: completed work is fixed at its actual dates. In-progress work keeps its actual start, and its remaining work is scheduled from the data date after any unfinished predecessors. Work not yet started cannot begin before the data date.
-- *Backward pass*: `LF = min` over successor constraints, measured from the calculated project finish, and `LS = LF − duration`.
-- *Float*: `TF = LF − EF`. Free float is the slack to the earliest successor.
-- *Critical path*: activities with `TF ≤ tolerance` (configurable), plus the explicit **driving chain** traced back from completion.
-- Each activity records which predecessor or constraint drove its start, which makes the results explainable.
+- Topological sort with loop and unknown-reference detection.
+- Forward pass and backward pass.
+- **FS** relationships, plus **SS, FF and SF** with lags.
+- Start-no-earlier-than constraints.
+- Retained-logic progress.
+- Total and free float.
+- Critical path.
+- Each activity records the predecessor or constraint that drove its start.
 
-**Constraint-aware forecast** (`simulation/engine.ts`). Starts from the contractor's statused network and makes the hidden conditions explicit:
-1. Remaining duration = `max(statused remaining, ⌈OD × (1 − verified physical %)⌉)`.
-2. Procurement: equipment is available at delivery + remaining acceptance + staging. This becomes an SNET on the installation activities.
-3. Blocking interfaces that are not Agreed or Closed become an SNET at their forecast resolution date.
-4. Site access, permit and approval constraints become an SNET at their forecast release date.
-5. Scenario levers and recovery measures. Every change is written to an audit trail.
+**Programmes**
+- **Baseline**: no progress. It is never modified.
+- **Reported**: the contractor's statused network.
+- **Current forecast**: built by `simulation/engine.ts` as follows:
+  1. In-progress remaining duration = `max(statused, ⌈OD × (1 − verified %)⌉)`. This is why lowering the statused RD of A4010 does not move the forecast, and the edit form explains why.
+  2. Procurement availability becomes an SNET on installation work.
+  3. Interfaces that are not agreed become an SNET at their forecast resolution date.
+  4. Register items that are not Ready become an SNET at their due date.
+- **Without intervention**: the forecast plus the scenario levers.
+- **With recovery**: the scenario plus every action whose prerequisites pass and which is not Rejected.
 
-Constraints on activities that are already in progress are **flagged, not applied**, because the engine cannot tell which remaining scope they affect.
+Every adjustment is recorded in the activity's audit trail.
 
-**Progress** (`scheduling/progress.ts`). Budget-weighted planned, reported and physical progress. The S-curve uses linear distribution between dates; these rules are documented in the code.
+**Readiness** (`readiness/readiness.ts`). Seven categories:
+- predecessor completion
+- design approval
+- material availability
+- site handover
+- resource availability
+- permits & access
+- interface clearance
 
-**Readiness** (`readiness/readiness.ts`). Scores logic, materials, interfaces and site conditions for each open activity as met (1), partial (0.5) or unmet (0). The Execution Readiness Index is the mean readiness of work fronts in the look-ahead window. It is never derived from reported progress.
+Each is scored Ready = 1, Pending = 0.5 or Blocked = 0. A Pending item due after the planned start counts as Blocked. The Execution Readiness Index is the unweighted mean over the 90-working-day look-ahead.
 
-**Risk rules** (`risk/rules.ts`). R01 progress without readiness · R02 late civil handover · R03 pending engineering approval · R04 procurement late · R05 delivered but not accepted · R06 site access or permit · R07 testing that depends on incomplete installation · R08 interface blocking · R09 float erosion · R10 milestone exposure. Severity comes from scenario float and the position against the contract. Resolve-by is the late start of the affected activity.
+**Recovery** (`recovery/catalog.ts`, `recovery/actions.ts`)
+- Action kinds:
+  - clear a constraint (by a target date);
+  - add resources to an activity (duration reduction capped at 30 %);
+  - apply a technical option.
+- Prerequisites are re-checked on every recalculation. If one fails, for example after a progress update, the action is reported as *not applied*, with the reason.
+- Only *preferential* logic can be removed.
+- The benefit always comes from re-running CPM, never from the owner's estimate.
 
-**Recovery** (`recovery/catalog.ts`). Each measure declares prerequisites that are evaluated against the data. A measure is applied only if all of them pass. Only *preferential* logic can be removed; trying to remove *mandatory* logic throws an error. Impact is calculated by re-running CPM, never asserted.
+**Warnings** (`risk/rules.ts`). R01 progress without readiness · R02 late handover · R03 approval pending · R04 procurement late · R05 delivered but not accepted · R06 access/permit · R07 testing before installation complete · R08 interface blocking · R09 float erosion · R10 milestone exposure.
 
-**Baseline immutability.** The baseline is a separate CPM run without progress, so scenarios never change it. A unit test checks that neither the dataset nor the baseline changes across scenarios.
+Severity:
+- **Critical**: no float and late against the contract.
+- **High**: float ≤ 15 wd.
+- **Medium**: float ≤ 40 wd.
+- **Low**: otherwise.
 
-### Tests (`tests/engine.test.ts`)
-The tests cover:
-- the calendar (weekends, holidays, the KSA week);
-- forward and backward pass values;
-- total and free float;
-- the critical path and the tolerance setting;
-- SS, FF and SF logic;
-- loop and unknown-reference detection;
-- delays on the critical path versus delays absorbed by float, including the critical path switching;
-- SNET drivers;
-- retained-logic progress;
-- weighted progress;
-- immutability of the dataset and baseline;
-- dependency-based propagation, checked as `slip = max(0, delay − TF)`, not as a multiplier;
-- the scope of resource scaling;
-- refusal of infeasible recovery measures;
-- refusal to delete mandatory logic;
-- the gain from recovery and agreement of standalone gains with independent recalculation;
-- traceability of every risk source.
+### Tests (`tests/engine.test.ts`, 47)
+The specification scenarios:
+- linear chain
+- parallel activities
+- float
+- delayed predecessor
+- milestone moved by a critical activity
+- recovery scenario
+
+Also covered:
+- the calendar
+- forward and backward pass values
+- SS/FF/SF logic
+- loops
+- SNET drivers
+- retained logic
+- weighted progress
+- baseline immutability
+- slip computed as `max(0, delay − TF)`
+- the scope of resource scaling
+- the seven readiness categories and register → SNET
+- validation of progress edits
+- refusal of infeasible options and of removing mandatory logic
+- honest action benefits
+- a recovery withdrawn when its prerequisite breaks
+- completeness of each warning
 
 ## Dataset (`src/data`) — fictional
-**Riyadh Metro – Northern Extension (simulated):** fictional stations NE1 Qasr Al-Nada, NE2 Rawdat Al-Sahra and NE3 Al-Fursan Interchange, plus a 6.2 km guideway.
-- **60 activities** across 14 phases and 11 disciplines, with WBS codes, budget weights and logic marked as mandatory or preferential.
-- **7 procurement packages**, **6 interfaces**, **6 site constraints**, and the facts used by the recovery prerequisite checks.
-- Project start 3 Mar 2024 · data date 29 Nov 2026 · baseline completion 15 Mar 2028 · contract 30 Apr 2028.
+- Fictional stations NE1, NE2 and NE3, plus a guideway.
+- **60 activities** across 14 phases and 11 disciplines, with WBS codes and budget weights.
+- **7 procurement packages**, **6 interfaces**, **12 readiness register items** and **4 seeded recovery actions**.
+- Project start 3 Mar 2024 · data date 29 Nov 2026 · baseline finish 15 Mar 2028 · contract 30 Apr 2028.
 
-## Project structure
+## Structure
 ```
 src/
-  app/                 Next.js pages (/, schedule, risks, dependencies, simulator, recovery, control, report, about, presentation)
-  components/          Shell, UI primitives, charts, Gantt, activity drawer, demo controller
-  data/                Fictional schedule + registers
-  modules/
-    scheduling/        calendar, CPM, progress
-    readiness/         execution readiness model
-    risk/              rule-based hidden-risk engine
-    dependencies/      graph traversal + layered layout
-    simulation/        constraint-aware network builder, scenario runner, analysis orchestrator
-    recovery/          recovery measure catalogue with prerequisites
-    reporting/         discipline breakdown, health, report content
-  state/               React context + localStorage persistence
-  types/               domain types
-  utils/               formatting, colour tokens
-tests/                 Vitest unit tests for the engine
+  app/          pages: overview, schedule, readiness, dependencies, risks, simulator, recovery, control, report, about
+  components/   shell, UI primitives, Gantt (SVG), charts (Recharts), activity drawer, demo controller, recalculation toast
+  data/         fictional schedule, registers, readiness items, actions, parties
+  i18n/         bilingual text helpers, Arabic dictionary, useT hook
+  modules/      scheduling · readiness · risk · dependencies · simulation · recovery · reporting · editing (business logic, no React)
+  state/        React context + localStorage persistence
+  types/        domain types
+standalone/     esbuild bundle into one HTML file
+tests/          Vitest
 ```
 
-## Technology decisions
-- **Next.js 15 (App Router), React 19, TypeScript (strict), Tailwind CSS 3, Recharts, lucide-react icons.**
-- **Gantt and dependency network are custom SVG** rather than third-party libraries. A Gantt here must overlay baseline and forecast bars, float, the data date and the contract line, and must use the engine's own working-day calendar. The network needs control over critical-path and upstream/downstream styling with a deterministic topological layout. Off-the-shelf libraries would have meant converting calendars and adding a layout engine for no gain.
-- **PDF export uses the browser's print engine** with a dedicated A4 print stylesheet. This gives selectable text, real typography and no rasterisation, and needs no PDF library.
-- Chart colours are a categorical palette checked against the dark surface for colour-vision separation and contrast. Each entity keeps one colour everywhere: baseline blue, reported teal, forecast/unmitigated orange, recovery/physical magenta. Status colours always appear with an icon and label.
+## Technology
+- Next.js 15 (App Router, static export), React 19, TypeScript strict, Tailwind CSS 3 (logical properties for RTL).
+- Recharts for the S-curve and discipline charts.
+- **@xyflow/react** for the dependency network.
+- Custom SVG for the Gantt, which must use the engine's own calendar and overlay several programmes.
+- IBM Plex Sans Arabic, which covers both scripts.
+- Colours. Each programme keeps one colour everywhere:
+  - baseline grey
+  - reported slate (dashed)
+  - forecast blue
+  - without intervention orange
+  - with recovery green
 
-## Assumptions and limitations
-- Deterministic single-point forecasts: no Monte Carlo and no probability of meeting dates.
-- Resources are not levelled; crew constraints are modelled as preferential logic.
-- Resource availability scales only resource-driven installation and fit-out durations, inversely.
-- Cost of recovery is not quantified.
+  Status uses amber (warning), red (critical) and green (ready), always with a label. The palette was checked for colour-vision separation on white.
+- Charts in Arabic mirror their time axes.
+
+## Engineering assumptions
+- Forecasts are deterministic single-point dates. There is no Monte Carlo analysis and no probability of meeting dates.
+- Remaining work proceeds at the planned production rate. The verified-progress remaining duration is used when it exceeds the statused one.
+- Resource availability scales only resource-driven installation and fit-out durations, inversely. Added crew applies after its mobilisation date, with the reduction capped at 30 %. There is no resource levelling.
+- Register items, interfaces and procurement on activities already in progress are flagged but not applied as SNET constraints, because the affected share of the remaining scope is unknown.
+- Every readiness category has the same weight in the index.
+- Recovery cost is not quantified.
 - All data is fictional and outputs are illustrative.

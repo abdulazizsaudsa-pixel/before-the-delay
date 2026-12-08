@@ -1,144 +1,101 @@
 'use client';
 
-import { useState } from 'react';
-import { useAnalysis } from '@/state/AppState';
-import { Card, LinkedText, PageHeader, StatusPill } from '@/components/ui';
-import { cx, fmtDate } from '@/utils/format';
+import { useAnalysis, useApp } from '@/state/AppState';
+import { useT } from '@/i18n/useT';
+import { ActLink, Card, DeltaWd, PageHeader } from '@/components/ui';
+import { PARTIES } from '@/data/parties';
+import type { InterfaceStatus, ProcAcceptance, SubmittalStatus } from '@/types';
+import { cx } from '@/utils/format';
+
+const SUBMITTAL: SubmittalStatus[] = ['Approved', 'Approved with comments', 'Under review', 'Not submitted'];
+const ACCEPT: ProcAcceptance[] = ['Not Delivered', 'Pending Acceptance', 'Accepted', 'Rejected'];
+const IFS: InterfaceStatus[] = ['Open', 'In Review', 'Agreed', 'Closed'];
 
 export default function ControlPage() {
   const an = useAnalysis();
-  const [tab, setTab] = useState<'interfaces' | 'procurement'>('interfaces');
-  const { cal, reported, unmitigated: sc, D } = an;
-  const byId = new Map(an.data.activities.map((a) => [a.id, a]));
-
-  const procRows = an.data.procurement.map((p) => {
-    const install = p.installActivities.filter((id) => !byId.get(id)!.actualFinish);
-    const notStarted = install.filter((id) => !byId.get(id)!.actualStart);
-    const first = notStarted.length ? notStarted.reduce((m, id) => (reported.byId[id].es < reported.byId[m].es ? id : m), notStarted[0]) : null;
-    const rosIdx = first ? reported.byId[first].es - p.stagingDays : null;
-    const shift = an.inputs.procurementDelay.packageId === p.id && !p.actualDelivery ? an.inputs.procurementDelay.days : 0;
-    const deliv = p.actualDelivery ? cal.indexOnOrAfter(p.actualDelivery) : cal.indexOnOrAfter(p.forecastDelivery) + shift;
-    const availIdx = p.acceptance === 'Accepted' ? deliv : Math.max(deliv, p.actualDelivery ? D : deliv) + p.acceptanceDaysRemaining;
-    const margin = rosIdx === null ? null : rosIdx - availIdx;
-    const minTF = first ? Math.min(...notStarted.map((id) => sc.byId[id].totalFloat ?? 1e9)) : null;
-    let risk: 'None' | 'Low' | 'Medium' | 'High' = 'None';
-    if (margin !== null && margin < 0) risk = minTF !== null && -margin > minTF ? 'High' : minTF !== null && -margin > minTF / 2 ? 'Medium' : 'Low';
-    else if (p.acceptance !== 'Accepted') risk = 'Low';
-    return { p, first, rosIdx, availIdx, margin, minTF, risk, notStarted, deliv };
-  });
-
-  const ifRows = an.data.interfaces.map((i) => {
-    const late = cal.indexOnOrAfter(i.forecastResolution) - cal.indexOnOrAfter(i.requiredBy);
-    const open = i.affectedActivities.filter((id) => !byId.get(id)!.actualFinish);
-    const conseq = open.map((id) => {
-      const slip = sc.byId[id].es - reported.byId[id].es;
-      return { id, slip, tf: sc.byId[id].totalFloat };
-    });
-    return { i, late, conseq };
-  });
-
-  const toneOf = (r: string) => (r === 'High' ? 'bad' : r === 'Medium' ? 'warn' : r === 'Low' ? 'info' : 'good') as 'bad' | 'warn' | 'info' | 'good';
+  const { data, updateProcurement, updateInterface } = useApp();
+  const T = useT();
+  const { t, d, e, party, name } = T;
+  const { cal, reported, D } = an;
 
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="07 · Interface & Procurement Control" title="The registers that drive the programme"
-        subtitle="Interfaces and procurement packages are linked to the activities they enable. Their forecast dates feed the constraint-aware network, so a late interface or delivery is visible as schedule consequence — not just as a status colour." />
+      <PageHeader title={t('Procurement & Interfaces')}
+        subtitle={T.ar ? 'المشتريات والواجهات مرتبطة بالأنشطة التي تحتاجها. عدّل التواريخ المتوقعة أو الحالات وسيُعاد حساب البرنامج.' : 'Packages and interfaces are linked to the activities that need them. Change a forecast date or a status and the programme is recalculated.'} />
 
-      <div className="grid gap-3 sm:grid-cols-4">
-        <div className="card px-4 py-3"><div className="h-eyebrow">Open interfaces</div><div className="num mt-1 text-[22px] font-semibold text-white">{ifRows.filter((r) => r.i.status !== 'Closed' && r.i.status !== 'Agreed').length}</div><div className="text-[11.5px] text-slate-500">of {ifRows.length} registered</div></div>
-        <div className="card px-4 py-3"><div className="h-eyebrow">Interfaces late vs need</div><div className="num mt-1 text-[22px] font-semibold text-amber-200">{ifRows.filter((r) => r.late > 0 && r.i.status !== 'Agreed' && r.i.status !== 'Closed').length}</div><div className="text-[11.5px] text-slate-500">forecast after required date</div></div>
-        <div className="card px-4 py-3"><div className="h-eyebrow">Packages not accepted</div><div className="num mt-1 text-[22px] font-semibold text-white">{procRows.filter((r) => r.p.acceptance !== 'Accepted').length}</div><div className="text-[11.5px] text-slate-500">of {procRows.length} packages</div></div>
-        <div className="card px-4 py-3"><div className="h-eyebrow">Late for site need</div><div className="num mt-1 text-[22px] font-semibold text-rose-300">{procRows.filter((r) => r.margin !== null && r.margin < 0).length}</div><div className="text-[11.5px] text-slate-500">available after required-on-site</div></div>
-      </div>
-
-      <div className="flex rounded-lg border border-line p-0.5 text-[13px] sm:w-fit">
-        {(['interfaces', 'procurement'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={cx('flex-1 rounded-md px-4 py-1.5 capitalize', tab === t ? 'bg-teal-500/15 text-teal-100' : 'text-slate-400')}>{t === 'interfaces' ? 'Interface management' : 'Procurement management'}</button>
-        ))}
-      </div>
-
-      {tab === 'interfaces' ? (
-        <Card pad={false} title="Interface register">
-          <div className="overflow-x-auto">
-            <table className="tbl">
-              <thead><tr><th>ID</th><th>Interface</th><th>Disciplines</th><th>Providing party</th><th>Receiving party</th><th>Required information</th><th>Status</th><th>Required by</th><th>Forecast</th><th>Affected activities</th><th>Schedule consequence</th></tr></thead>
-              <tbody>
-                {ifRows.map(({ i, late, conseq }) => {
-                  const closed = i.status === 'Agreed' || i.status === 'Closed';
-                  return (
-                    <tr key={i.id}>
-                      <td className="num text-cyan-300">{i.id}</td>
-                      <td className="min-w-[220px]">{i.description}</td>
-                      <td className="text-[11.5px] text-slate-400">{i.disciplines.join(', ')}</td>
-                      <td className="min-w-[120px] text-slate-300">{i.providingParty}</td>
-                      <td className="min-w-[120px] text-slate-300">{i.receivingParty}</td>
-                      <td className="min-w-[180px] text-[11.5px] text-slate-400">{i.requiredInformation}</td>
-                      <td><StatusPill tone={closed ? 'good' : i.status === 'In Review' ? 'warn' : 'bad'}>{i.status}</StatusPill></td>
-                      <td className="num whitespace-nowrap">{fmtDate(i.requiredBy)}</td>
-                      <td className={cx('num whitespace-nowrap', !closed && late > 0 && 'text-amber-200')}>{fmtDate(i.forecastResolution)}{!closed && late > 0 && <div className="text-[10.5px]">+{late} wd late</div>}</td>
-                      <td className="whitespace-nowrap">{i.affectedActivities.map((a) => <div key={a}><LinkedText text={a} /></div>)}</td>
-                      <td className="min-w-[200px] text-[12px]">
-                        {closed ? <span className="text-slate-500">None — agreed</span> : conseq.length === 0 ? <span className="text-slate-500">Affected work complete</span> : conseq.map((c) => (
-                          <div key={c.id}><LinkedText text={c.id} />: {c.slip > 0 ? <span className="text-orange-300">start +{c.slip} wd vs reported</span> : <span className="text-slate-400">no start impact</span>}, TF {c.tf ?? '—'}{c.tf !== null && c.tf <= 0 && <span className="text-rose-300"> (critical)</span>}</div>
-                        ))}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      ) : (
-        <>
-          <Card pad={false} title="Procurement register">
-            <div className="overflow-x-auto">
-              <table className="tbl">
-                <thead><tr><th>Package</th><th>Equipment</th><th>Planned delivery</th><th>Forecast delivery</th><th>Actual delivery</th><th>Inspection</th><th>Acceptance</th><th>Required on site</th><th>Installation activity</th><th className="text-right">Margin</th><th>Delivery risk</th></tr></thead>
-                <tbody>
-                  {procRows.map((r) => (
-                    <tr key={r.p.id}>
-                      <td><div className="num text-cyan-300">{r.p.id}</div><div className="text-[11.5px] text-slate-400">{r.p.package}</div></td>
-                      <td className="min-w-[220px] text-slate-300">{r.p.description}{r.p.notes && <div className="text-[11px] text-slate-500">{r.p.notes}</div>}</td>
-                      <td className="num whitespace-nowrap">{fmtDate(r.p.plannedDelivery)}</td>
-                      <td className="num whitespace-nowrap">{r.p.actualDelivery ? '—' : fmtDate(cal.dateOf(r.deliv))}</td>
-                      <td className="num whitespace-nowrap">{fmtDate(r.p.actualDelivery)}</td>
-                      <td><StatusPill tone={r.p.inspection === 'Passed' ? 'good' : r.p.inspection === 'NCR Raised' ? 'bad' : 'neutral'}>{r.p.inspection}</StatusPill></td>
-                      <td><StatusPill tone={r.p.acceptance === 'Accepted' ? 'good' : r.p.acceptance === 'Pending Acceptance' ? 'warn' : 'neutral'}>{r.p.acceptance}</StatusPill></td>
-                      <td className="num whitespace-nowrap">{r.rosIdx === null ? <span className="text-slate-500">Installed / started</span> : fmtDate(cal.dateOf(r.rosIdx))}</td>
-                      <td className="whitespace-nowrap">{r.p.installActivities.map((a) => <div key={a}><LinkedText text={a} /> <span className="text-[11px] text-slate-500">{byId.get(a)!.actualFinish ? 'done' : byId.get(a)!.actualStart ? 'in progress' : `fc ${fmtDate(cal.dateOf(sc.byId[a].es))}`}</span></div>)}</td>
-                      <td className={cx('num text-right', r.margin !== null && r.margin < 0 && 'text-rose-300')}>{r.margin === null ? '—' : `${r.margin > 0 ? '+' : ''}${r.margin} wd`}</td>
-                      <td><StatusPill tone={toneOf(r.risk)}>{r.risk}</StatusPill>{r.minTF !== null && r.margin !== null && r.margin < 0 && <div className="mt-0.5 text-[10.5px] text-slate-500">TF of install {r.minTF} wd</div>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="border-t border-line px-4 py-2 text-[11px] text-slate-500">Required on site = planned start of the first not-started installation activity (reported programme) minus staging days. Margin = required-on-site − available (delivery + remaining acceptance). Risk compares negative margin with the installation activity’s total float.</p>
-          </Card>
-          <Card eyebrow="Link to schedule" title="Procurement → installation relationship">
-            <div className="space-y-2">
-              {procRows.map((r) => {
-                const lo = an.cal.indexOnOrAfter('2025-06-01'), hi = an.contractIdx;
-                const x = (i: number) => `${Math.max(0, Math.min(100, ((i - lo) / (hi - lo)) * 100))}%`;
-                const inst = r.p.installActivities.map((id) => sc.byId[id]);
+      <Card title={t('Procurement')} pad={false}>
+        <div className="overflow-x-auto">
+          <table className="tbl" data-testid="procurement-table">
+            <thead><tr>
+              <th>{t('ID')}</th><th className="min-w-[200px]">{t('Package')}</th><th>{t('Approval status')}</th><th>{t('Linked activities')}</th>
+              <th>{t('Required on site')}</th><th>{t('Forecast delivery')}</th><th>{t('Acceptance')}</th><th>{t('Acceptance days remaining')}</th><th>{t('Usable from')}</th><th>{t('Margin')}</th>
+              <th>{t('Responsible party')}</th><th className="min-w-[220px]">{t('Open issues')}</th>
+            </tr></thead>
+            <tbody>
+              {data.procurement.map((p) => {
+                const install = p.installActivities.filter((id) => !data.activities.find((a) => a.id === id)?.actualStart);
+                const ros = install.length ? Math.min(...install.map((id) => reported.byId[id].es)) : null;
+                const base = p.actualDelivery ? Math.max(D, cal.indexOnOrAfter(p.actualDelivery)) : cal.indexOnOrAfter(p.forecastDelivery);
+                const usable = p.acceptance === 'Accepted' ? null : base + p.acceptanceDaysRemaining + p.stagingDays;
+                const margin = ros !== null && usable !== null ? ros - usable : null;
                 return (
-                  <div key={r.p.id} className="grid grid-cols-[130px_1fr] items-center gap-3 text-[11.5px]">
-                    <div className="num text-slate-300">{r.p.id}</div>
-                    <div className="relative h-6 rounded bg-ink-850">
-                      <div className="absolute top-0 h-full w-px bg-slate-500" style={{ left: x(D) }} title="Data date" />
-                      {inst.map((s, k) => <div key={k} className="absolute top-1.5 h-3 rounded-sm bg-cyan-500/40" style={{ left: x(s.es), width: `calc(${x(s.ef)} - ${x(s.es)})` }} title={`${r.p.installActivities[k]} ${fmtDate(cal.dateOf(s.es))} → ${fmtDate(cal.finishDateOf(s.ef, s.es))}`} />)}
-                      <div className="absolute top-0.5 h-5 w-1.5 rounded-sm bg-[#5b8def]" style={{ left: x(cal.indexOnOrAfter(r.p.plannedDelivery)) }} title={`Planned delivery ${fmtDate(r.p.plannedDelivery)}`} />
-                      <div className="absolute top-0.5 h-5 w-1.5 rounded-sm bg-[#e76624]" style={{ left: x(r.availIdx) }} title={`Available ${fmtDate(cal.dateOf(r.availIdx))}`} />
-                    </div>
-                  </div>
+                  <tr key={p.id} data-testid={`prc-${p.id}`}>
+                    <td className="mono font-semibold whitespace-nowrap" dir="ltr">{p.id}</td>
+                    <td><div className="font-medium text-slate-900">{T.ar ? p.packageAr : p.package}</div><div className="text-[11.5px] text-slate-500">{T.ar ? p.descriptionAr : p.description}</div></td>
+                    <td><select className="input-sm" value={p.approvalStatus} onChange={(ev) => updateProcurement(p.id, { approvalStatus: ev.target.value as SubmittalStatus })}>{SUBMITTAL.map((s) => <option key={s} value={s}>{e(s)}</option>)}</select></td>
+                    <td className="whitespace-nowrap">{p.installActivities.map((id) => <div key={id}><ActLink id={id} /></div>)}</td>
+                    <td className="num whitespace-nowrap">{ros !== null ? d(cal.dateOf(ros)) : '—'}</td>
+                    <td>{p.actualDelivery ? <span className="num whitespace-nowrap">{d(p.actualDelivery)} <span className="text-[11px] text-slate-500">({t('Actual')})</span></span>
+                      : <input type="date" className="input-sm" value={p.forecastDelivery} onChange={(ev) => ev.target.value && updateProcurement(p.id, { forecastDelivery: ev.target.value })} data-testid={`fd-${p.id}`} />}</td>
+                    <td><select className="input-sm" value={p.acceptance} onChange={(ev) => updateProcurement(p.id, { acceptance: ev.target.value as ProcAcceptance })}>{ACCEPT.map((s) => <option key={s} value={s} disabled={s !== 'Not Delivered' && !p.actualDelivery}>{e(s)}</option>)}</select>
+                      <div className="mt-0.5 text-[11px] text-slate-500">{e(p.inspection)}</div></td>
+                    <td><input type="number" min={0} className="input-sm w-16" value={p.acceptanceDaysRemaining} disabled={p.acceptance === 'Accepted'} onChange={(ev) => updateProcurement(p.id, { acceptanceDaysRemaining: Math.max(0, Math.round(+ev.target.value)) })} /></td>
+                    <td className="num whitespace-nowrap">{usable !== null ? d(cal.dateOf(usable)) : <span className="text-green-700">{e('Accepted')}</span>}</td>
+                    <td>{margin === null ? '—' : <span className={cx('num font-semibold', margin < 0 ? 'text-red-700' : 'text-green-700')}>{margin < 0 ? <DeltaWd n={-margin} /> : `${margin} ${t('wd')}`}</span>}</td>
+                    <td><select className="input-sm max-w-[170px]" value={p.owner} onChange={(ev) => updateProcurement(p.id, { owner: ev.target.value })}>{Object.keys(PARTIES).map((k) => <option key={k} value={k}>{party(k)}</option>)}</select></td>
+                    <td className="text-[12px] text-slate-700">{T.ar ? p.notesAr : p.notes}</td>
+                  </tr>
                 );
               })}
-              <div className="flex flex-wrap gap-4 pt-1 text-[11px] text-slate-400"><span><span className="mr-1 inline-block h-2 w-2 bg-[#5b8def]" />Planned delivery</span><span><span className="mr-1 inline-block h-2 w-2 bg-[#e76624]" />Available on site (delivered + accepted)</span><span><span className="mr-1 inline-block h-2 w-3 bg-cyan-500/40" />Installation (scenario forecast)</span><span>│ Data date</span></div>
-            </div>
-          </Card>
-        </>
-      )}
+            </tbody>
+          </table>
+        </div>
+        <p className="border-t border-line px-4 py-2 text-[12px] text-slate-500">{T.ar
+          ? 'مطلوب في الموقع = أول بدء مخطط لنشاط التركيب في البرنامج المُبلغ. قابل للاستخدام = التسليم + أيام القبول المتبقية + التجهيز. الهامش السالب يعني أن المعدات تصل بعد حاجة التركيب.'
+          : 'Required on site = first planned installation start in the reported programme. Usable from = delivery + remaining acceptance days + staging. A negative margin means the equipment arrives after installation needs it.'}</p>
+      </Card>
+
+      <Card title={t('Interfaces')} pad={false}>
+        <div className="overflow-x-auto">
+          <table className="tbl" data-testid="interface-table">
+            <thead><tr>
+              <th>{t('ID')}</th><th className="min-w-[240px]">{t('Description')}</th><th>{t('Providing party')} → {t('Receiving party')}</th><th>{t('Status')}</th>
+              <th>{t('Required by')}</th><th>{t('Forecast agreement')}</th><th>{t('Margin')}</th><th>{t('Linked activities')}</th><th>{t('Blocks start')}</th><th>{t('Responsible party')}</th><th className="min-w-[200px]">{t('Open issues')}</th>
+            </tr></thead>
+            <tbody>
+              {data.interfaces.map((i) => {
+                const closed = i.status === 'Agreed' || i.status === 'Closed';
+                const margin = cal.indexOnOrAfter(i.requiredBy) - cal.indexOnOrAfter(i.forecastResolution);
+                return (
+                  <tr key={i.id} data-testid={`if-${i.id}`}>
+                    <td className="mono font-semibold" dir="ltr">{i.id}</td>
+                    <td><div className="text-slate-900">{T.ar ? i.descriptionAr : i.description}</div><div className="text-[11.5px] text-slate-500">{T.ar ? i.requiredInformationAr : i.requiredInformation}</div></td>
+                    <td className="text-[12px]">{party(i.providingParty)} → {party(i.receivingParty)}</td>
+                    <td><select className={cx('input-sm', closed ? 'text-green-700' : 'text-amber-800')} value={i.status} onChange={(ev) => updateInterface(i.id, { status: ev.target.value as InterfaceStatus })} data-testid={`ifs-${i.id}`}>{IFS.map((s) => <option key={s} value={s}>{e(s)}</option>)}</select></td>
+                    <td className="num whitespace-nowrap">{d(i.requiredBy)}</td>
+                    <td><input type="date" className="input-sm" value={i.forecastResolution} onChange={(ev) => ev.target.value && updateInterface(i.id, { forecastResolution: ev.target.value })} /></td>
+                    <td>{closed ? '—' : <span className={cx('num font-semibold', margin < 0 ? 'text-red-700' : 'text-green-700')}>{margin < 0 ? <DeltaWd n={-margin} /> : `${margin} ${t('wd')}`}</span>}</td>
+                    <td className="whitespace-nowrap">{i.affectedActivities.map((id) => <div key={id} title={name(data.activities.find((a) => a.id === id))}><ActLink id={id} /></div>)}</td>
+                    <td>{i.blocksStart ? t('Yes') : t('No')}</td>
+                    <td><select className="input-sm max-w-[170px]" value={i.owner} onChange={(ev) => updateInterface(i.id, { owner: ev.target.value })}>{Object.keys(PARTIES).map((k) => <option key={k} value={k}>{party(k)}</option>)}</select></td>
+                    <td className="text-[12px] text-slate-700">{T.ar ? i.notesAr : i.notes}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
     </div>
   );
 }

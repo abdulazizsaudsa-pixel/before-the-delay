@@ -1,51 +1,77 @@
-import type { Activity, ScheduleResult } from '@/types';
+import type { Activity, ReadinessCategory, ReadyStatus, ScheduleResult } from '@/types';
+import { READINESS_CATEGORIES } from '@/types';
+import { bi, dateBi, type Bi } from '@/i18n/text';
 import type { WorkCalendar } from '../scheduling/calendar';
 import type { ProjectData } from '../simulation/engine';
 
 /**
  * EXECUTION READINESS
  *
- * Readiness answers: "If the crew turned up on the planned start date, could
- * they actually work?" It is computed from PREREQUISITES, never from reported
- * progress. For each open activity we evaluate four condition families:
+ * Readiness answers one question: "If the crew turned up on the planned start
+ * date, could they actually work?" It is assessed from PREREQUISITES and is never
+ * derived from reported progress — an activity can be 90 % "complete" and still
+ * have no access to its remaining work front.
  *
- *   1. Logic      – each mandatory predecessor: complete (met), forecast to finish
- *                   by the planned start (partial), or late (unmet).
- *   2. Materials  – procurement packages feeding the activity: accepted (met),
- *                   available by the planned start (partial), late (unmet).
- *   3. Interfaces – blocking interfaces: Agreed/Closed (met), forecast by start
- *                   (partial), late (unmet).
- *   4. Site       – access / permit / approval constraints: resolved (met),
- *                   forecast release by start (partial), late (unmet).
+ * Seven categories are checked for every open activity. Each check is Ready,
+ * Pending or Blocked:
  *
- * Scores: met = 1, partial = 0.5, unmet = 0. Activity readiness = mean score.
- * "Planned start" = start in the contractor's statused (reported) programme;
- * for in-progress work it is the data date (the work must be possible NOW).
+ *   Site handover          handover activities it depends on + register items.
+ *   Approved drawings      register items.
+ *   Material availability  procurement packages feeding the activity.
+ *   Permits and access     register items.
+ *   Interface clearance    interface register.
+ *   Resource availability  register items.
+ *   Predecessor completion all other mandatory predecessors in the logic.
  *
- * Execution Readiness Index (ERI) = average readiness of every open
- * activity planned to be in progress within the look-ahead window.
+ * Derived checks:   Ready = done · Pending = forecast to clear by the planned start
+ *                   · Blocked = forecast to clear AFTER the planned start (or rejected).
+ * Register items:   the planner's own status is shown, but an item still open on its
+ *                   due date that falls after the planned start is treated as Blocked
+ *                   for that activity — the start date cannot be met.
+ * A category with no conditions is "not applicable" and does not count.
+ *
+ * Planned start = start in the contractor's statused programme (what the site
+ * team is working to). For work already in progress it is the data date.
+ * Score: Ready 1, Pending 0.5, Blocked 0; activity readiness = mean of applicable
+ * categories. Execution Readiness Index (ERI) = unweighted mean over work fronts
+ * planned to be active within the look-ahead window.
  */
 
-export type CondState = 'met' | 'partial' | 'unmet';
-export type CondFamily = 'Logic' | 'Materials' | 'Interface' | 'Site';
-
 export interface ReadinessCondition {
-  family: CondFamily;
-  ref: string;
-  label: string;
-  state: CondState;
-  evidence: string;
+  category: ReadinessCategory;
+  ref: string; // activity / item / package / interface ID
+  label: Bi;
+  status: ReadyStatus;
+  /** Date the condition is expected to be cleared (ISO), if known. */
+  clearDate?: string;
+  evidence: Bi;
+  /** True if the condition will not clear before the planned start. */
+  late: boolean;
+  owner?: string;
+}
+
+export interface CategoryResult {
+  category: ReadinessCategory;
+  status: ReadyStatus | 'n/a';
+  conditions: ReadinessCondition[];
 }
 
 export interface ActivityReadiness {
   id: string;
   score: number; // 0..100
+  categories: CategoryResult[];
   conditions: ReadinessCondition[];
   plannedStart: string;
+  plannedStartIdx: number;
   inLookAhead: boolean;
+  /** All applicable categories Ready. */
+  readyToStart: boolean;
+  blockers: ReadinessCondition[];
 }
 
-const SCORE: Record<CondState, number> = { met: 1, partial: 0.5, unmet: 0 };
+export const STATUS_SCORE: Record<ReadyStatus, number> = { Ready: 1, Pending: 0.5, Blocked: 0 };
+const RANK: Record<ReadyStatus, number> = { Ready: 0, Pending: 1, Blocked: 2 };
+export const worst = (a: ReadyStatus, b: ReadyStatus): ReadyStatus => (RANK[a] >= RANK[b] ? a : b);
 
 export function assessReadiness(
   data: ProjectData,
@@ -56,80 +82,112 @@ export function assessReadiness(
   const D = cal.indexOnOrAfter(data.meta.dataDate);
   const out: Record<string, ActivityReadiness> = {};
   const byId = new Map(data.activities.map((a) => [a.id, a]));
+  const finishISO = (id: string) => cal.finishDateOf(forecast.byId[id].ef, forecast.byId[id].es);
 
   for (const a of data.activities) {
-    if (a.actualFinish) continue;
-    const rep = reported.byId[a.id];
-    const startIdx = a.actualStart ? D : rep.es;
+    if (a.actualFinish || a.type === 'milestone') continue;
+    const startIdx = a.actualStart ? D : reported.byId[a.id].es;
     const startISO = cal.dateOf(startIdx);
+    const startBi = dateBi(startISO);
     const conds: ReadinessCondition[] = [];
+    const derived = (doneNow: boolean, clearIdx: number) => {
+      const late = !doneNow && clearIdx > startIdx;
+      return { status: (doneNow ? 'Ready' : late ? 'Blocked' : 'Pending') as ReadyStatus, late };
+    };
 
-    // 1 — Logic
+    /* Logic: handover predecessors → Site handover; others → Predecessor completion */
     for (const r of a.predecessors) {
       if (r.nature !== 'mandatory') continue;
-      const p = byId.get(r.pred)!;
-      const fs = forecast.byId[r.pred];
-      if (p.actualFinish) {
-        conds.push({ family: 'Logic', ref: p.id, label: `${p.id} ${p.name}`, state: 'met', evidence: `Completed ${p.actualFinish}` });
-      } else {
-        // For FS logic the predecessor must finish; for SS it must have started.
-        const needIdx = r.type === 'SS' ? fs.es + r.lag : fs.ef + r.lag;
-        const satisfiedNow = r.type === 'SS' && !!p.actualStart && cal.indexOnOrAfter(p.actualStart) + r.lag <= D;
-        const state: CondState = satisfiedNow ? 'met' : needIdx <= startIdx ? 'partial' : 'unmet';
-        conds.push({
-          family: 'Logic', ref: p.id, label: `${p.id} ${p.name}`, state,
-          evidence: `${r.type}${r.lag ? ` ${r.lag > 0 ? '+' : ''}${r.lag}` : ''}: forecast ${r.type === 'SS' ? 'start' : 'finish'} ${cal.finishDateOf(fs.ef, fs.es)} vs planned start ${startISO}`,
-        });
-      }
+      const p = byId.get(r.pred);
+      if (!p) continue;
+      const cat: ReadinessCategory = p.isHandover ? 'Site handover' : 'Predecessor completion';
+      const fs = forecast.byId[p.id];
+      const ssMet = r.type === 'SS' && !!p.actualStart && cal.indexOnOrAfter(p.actualStart) + r.lag <= D;
+      const done = !!p.actualFinish || ssMet;
+      const needIdx = r.type === 'SS' ? fs.es + r.lag : fs.ef + r.lag;
+      const { status, late } = derived(done, needIdx);
+      const when = r.type === 'SS' ? cal.dateOf(fs.es) : finishISO(p.id);
+      conds.push({
+        category: cat, ref: p.id, label: bi(p.name, p.nameAr), status, late, owner: p.responsible,
+        clearDate: done ? p.actualFinish ?? p.actualStart : when,
+        evidence: done
+          ? bi(p.actualFinish ? `Completed ${dateBi(p.actualFinish).en}` : `Started ${dateBi(p.actualStart).en}`, p.actualFinish ? `اكتمل في ${dateBi(p.actualFinish).ar}` : `بدأ في ${dateBi(p.actualStart).ar}`)
+          : bi(
+              `Forecast ${r.type === 'SS' ? 'start' : 'finish'} ${dateBi(when).en} vs planned start ${startBi.en}`,
+              `${r.type === 'SS' ? 'البدء' : 'الانتهاء'} المتوقع ${dateBi(when).ar} مقابل البدء المخطط ${startBi.ar}`,
+            ),
+      });
     }
 
-    // 2 — Materials
+    /* Material availability */
     for (const p of data.procurement) {
       if (!p.installActivities.includes(a.id)) continue;
       if (p.acceptance === 'Accepted') {
-        conds.push({ family: 'Materials', ref: p.id, label: `${p.id} ${p.package}`, state: 'met', evidence: `Delivered ${p.actualDelivery}, accepted` });
+        conds.push({ category: 'Material availability', ref: p.id, label: bi(p.package, p.packageAr), status: 'Ready', late: false, owner: p.owner, clearDate: p.actualDelivery,
+          evidence: bi(`Delivered ${dateBi(p.actualDelivery).en} and accepted`, `سُلّمت في ${dateBi(p.actualDelivery).ar} وتم قبولها`) });
         continue;
       }
       const base = p.actualDelivery ? Math.max(D, cal.indexOnOrAfter(p.actualDelivery)) : cal.indexOnOrAfter(p.forecastDelivery);
       const avail = base + p.acceptanceDaysRemaining + p.stagingDays;
+      const d = derived(false, avail);
+      const status: ReadyStatus = p.acceptance === 'Rejected' ? 'Blocked' : d.status;
       conds.push({
-        family: 'Materials', ref: p.id, label: `${p.id} ${p.package}`, state: avail <= startIdx ? 'partial' : 'unmet',
+        category: 'Material availability', ref: p.id, label: bi(p.package, p.packageAr), status, late: d.late || status === 'Blocked', owner: p.owner, clearDate: cal.dateOf(avail),
         evidence: p.actualDelivery
-          ? `Delivered ${p.actualDelivery} but ${p.acceptance.toLowerCase()} (${p.inspection}); available ${cal.dateOf(avail)}`
-          : `Forecast delivery ${p.forecastDelivery}; available ${cal.dateOf(avail)}`,
+          ? bi(`Delivered ${dateBi(p.actualDelivery).en}, not yet accepted (${p.inspection}); usable from ${dateBi(cal.dateOf(avail)).en}`,
+               `سُلّمت في ${dateBi(p.actualDelivery).ar} ولم تُقبل بعد؛ قابلة للاستخدام من ${dateBi(cal.dateOf(avail)).ar}`)
+          : bi(`Forecast delivery ${dateBi(p.forecastDelivery).en}; usable on site from ${dateBi(cal.dateOf(avail)).en} (after acceptance and staging)`,
+               `التسليم المتوقع ${dateBi(p.forecastDelivery).ar}؛ قابلة للاستخدام في الموقع من ${dateBi(cal.dateOf(avail)).ar} (بعد القبول والتجهيز)`),
       });
     }
 
-    // 3 — Interfaces
+    /* Interface clearance */
     for (const i of data.interfaces) {
-      if (!i.blocksStart || !i.affectedActivities.includes(a.id)) continue;
+      if (!i.affectedActivities.includes(a.id)) continue;
       const ok = i.status === 'Agreed' || i.status === 'Closed';
-      const f = cal.indexOnOrAfter(i.forecastResolution);
+      const d = derived(ok, cal.indexOnOrAfter(i.forecastResolution));
+      // A non-blocking interface can only make the activity Pending.
+      const status: ReadyStatus = !i.blocksStart && d.status === 'Blocked' ? 'Pending' : d.status;
       conds.push({
-        family: 'Interface', ref: i.id, label: `${i.id} ${i.description}`,
-        state: ok ? 'met' : f <= startIdx ? 'partial' : 'unmet',
-        evidence: `${i.status}; forecast resolution ${i.forecastResolution} (required ${i.requiredBy})`,
+        category: 'Interface clearance', ref: i.id, label: bi(i.description, i.descriptionAr), status, late: d.late && i.blocksStart, owner: i.owner, clearDate: i.forecastResolution,
+        evidence: ok
+          ? bi(`Interface ${i.status.toLowerCase()}`, i.status === 'Agreed' ? 'الواجهة متفق عليها' : 'الواجهة مغلقة')
+          : bi(`${i.status}; forecast agreement ${dateBi(i.forecastResolution).en} (required ${dateBi(i.requiredBy).en})`,
+               `${i.status === 'Open' ? 'مفتوحة' : 'قيد المراجعة'}؛ الاتفاق المتوقع ${dateBi(i.forecastResolution).ar} (المطلوب ${dateBi(i.requiredBy).ar})`),
       });
     }
 
-    // 4 — Site
-    for (const c of data.constraints) {
-      if (!c.affectedActivities.includes(a.id)) continue;
-      const f = cal.indexOnOrAfter(c.forecastRelease);
+    /* Register items (site handover, drawings, permits/access, resources) */
+    for (const r of data.items) {
+      if (!r.activityIds.includes(a.id)) continue;
+      const due = cal.indexOnOrAfter(r.dueDate);
+      const late = r.status !== 'Ready' && Math.max(due, D) > startIdx;
+      const status: ReadyStatus = r.status === 'Ready' ? 'Ready' : late ? 'Blocked' : r.status;
       conds.push({
-        family: 'Site', ref: c.id, label: `${c.id} ${c.kind}`,
-        state: c.status === 'Resolved' ? 'met' : f <= startIdx ? 'partial' : 'unmet',
-        evidence: `${c.status}; forecast release ${c.forecastRelease}`,
+        category: r.category, ref: r.id, label: bi(r.description, r.descriptionAr), status, late, owner: r.owner, clearDate: r.dueDate,
+        evidence: r.status === 'Ready'
+          ? bi('Cleared', 'تمت المعالجة')
+          : bi(`Register status ${r.status}; due ${dateBi(r.dueDate).en} vs planned start ${startBi.en}`,
+               `الحالة في السجل: ${r.status === 'Blocked' ? 'معطّل' : 'قيد المتابعة'}؛ موعد الإغلاق ${dateBi(r.dueDate).ar} مقابل البدء المخطط ${startBi.ar}`),
       });
     }
 
-    const score = conds.length ? (conds.reduce((s, c) => s + SCORE[c.state], 0) / conds.length) * 100 : 100;
+    const categories: CategoryResult[] = READINESS_CATEGORIES.map((c) => {
+      const list = conds.filter((x) => x.category === c);
+      return { category: c, conditions: list, status: list.length ? list.map((x) => x.status).reduce(worst, 'Ready' as ReadyStatus) : 'n/a' };
+    });
+    const applicable = categories.filter((c) => c.status !== 'n/a');
+    const score = applicable.length ? (applicable.reduce((s, c) => s + STATUS_SCORE[c.status as ReadyStatus], 0) / applicable.length) * 100 : 100;
     out[a.id] = {
       id: a.id,
       score: Math.round(score),
+      categories,
       conditions: conds,
       plannedStart: startISO,
-      inLookAhead: a.type === 'task' && startIdx <= D + data.meta.lookAheadDays,
+      plannedStartIdx: startIdx,
+      inLookAhead: startIdx <= D + data.meta.lookAheadDays,
+      readyToStart: applicable.every((c) => c.status === 'Ready'),
+      blockers: conds.filter((c) => c.status === 'Blocked'),
     };
   }
   return out;
@@ -144,4 +202,12 @@ export function readinessIndex(acts: Activity[], r: Record<string, ActivityReadi
   const set = acts.filter((a) => r[a.id]?.inLookAhead && (!filter || filter(a)));
   if (!set.length) return null;
   return set.reduce((s, a) => s + r[a.id].score, 0) / set.length;
+}
+
+/** Not-started activities due to start within the look-ahead window, with what stops them. */
+export function upcomingStarts(data: ProjectData, r: Record<string, ActivityReadiness>) {
+  return data.activities
+    .filter((a) => !a.actualStart && r[a.id]?.inLookAhead)
+    .map((a) => r[a.id])
+    .sort((x, y) => x.plannedStartIdx - y.plannedStartIdx);
 }

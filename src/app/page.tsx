@@ -2,143 +2,172 @@
 
 import Link from 'next/link';
 import { useMemo } from 'react';
-import { AlertTriangle, ArrowRight, Flag, Gauge, Layers, Link2, ShieldAlert, Target } from 'lucide-react';
-import { useAnalysis, useApp } from '@/state/AppState';
-import { Card, LinkedText, PageHeader, SeverityBadge, Stat, StatusPill } from '@/components/ui';
-import { DisciplineChart, MilestoneTimeline, ProgressReadiness, SCurveChart } from '@/components/charts';
-import { buildReport, disciplineBreakdown, scheduleHealth } from '@/modules/reporting/report';
-import { cx, fmtDate, signed } from '@/utils/format';
-import { SERIES } from '@/utils/colors';
+import { AlertTriangle, ArrowRight, CircleCheck, CircleX, CircleAlert } from 'lucide-react';
+import { useApp, useAnalysis } from '@/state/AppState';
+import { useT } from '@/i18n/useT';
+import { Card, CritTag, DeltaWd, PageHeader, ReadyBadge, Ref, SevBadge, Stat, ActLink } from '@/components/ui';
+import { CompletionStrip, DisciplineChart, SCurveChart } from '@/components/charts';
+import { criticalPathChange, disciplineBreakdown, managementSummary, openConstraints, scheduleHealth } from '@/modules/reporting/report';
+import { upcomingStarts } from '@/modules/readiness/readiness';
+import { cx } from '@/utils/format';
 
-export default function ExecutivePage() {
+export default function ExecutiveOverview() {
   const an = useAnalysis();
-  const { risks } = useApp();
+  const { warnings, openActivity, data } = useApp();
+  const T = useT();
+  const { t, L, d, name, wd, cat } = T;
   const m = an.metrics;
+  const health = scheduleHealth(an, 'forecast');
+  const summary = useMemo(() => managementSummary(an, warnings), [an, warnings]);
   const disc = useMemo(() => disciplineBreakdown(an), [an]);
-  const report = useMemo(() => buildReport(an, risks), [an, risks]);
-  const acts = an.data.activities;
-
-  const openConstraints =
-    an.data.procurement.filter((p) => p.acceptance !== 'Accepted').length +
-    an.data.interfaces.filter((i) => i.status !== 'Agreed' && i.status !== 'Closed').length +
-    an.data.constraints.filter((c) => c.status !== 'Resolved').length;
-  const critical = acts.filter((a) => !a.actualFinish && an.unmitigated.byId[a.id].critical);
-  const critIfs = an.data.interfaces.filter((i) => i.status !== 'Agreed' && i.status !== 'Closed' && i.affectedActivities.some((id) => (an.unmitigated.byId[id].totalFloat ?? 1e9) <= an.data.meta.nearCriticalThreshold));
-  const upcoming = an.milestones.filter((r) => an.cal.indexOnOrAfter(r.unmitigated) >= an.D).slice(0, 3);
-  const repH = scheduleHealth(an, 'reported');
-  const scH = scheduleHealth(an, 'unmitigated');
-  const hidden = an.unmitigated.projectFinish - an.reported.projectFinish;
-  const tone = (h: string) => (h === 'Red' ? 'bad' : h === 'Amber' ? 'warn' : 'good') as 'bad' | 'warn' | 'good';
+  const cons = useMemo(() => openConstraints(an), [an]);
+  const cp = criticalPathChange(an);
+  const fcVsBase = an.forecast.projectFinish - an.baseline.projectFinish;
+  const fcVsContract = an.forecast.projectFinish - an.contractIdx;
+  const high = warnings.filter((w) => w.severity === 'Critical' || w.severity === 'High');
+  const starts = upcomingStarts(data, an.readiness);
+  const blockedStarts = starts.filter((r) => r.blockers.length);
+  // The readiness warning: the blocked upcoming start with the least float.
+  const focus = [...blockedStarts].sort((a, b) => (an.forecast.byId[a.id].totalFloat ?? 1e9) - (an.forecast.byId[b.id].totalFloat ?? 1e9))[0];
+  const focusAct = focus && data.activities.find((a) => a.id === focus.id)!;
+  const cpOpen = an.forecast.criticalPath.filter((id) => !data.activities.find((a) => a.id === id)?.actualFinish);
+  const nextMs = an.milestones.filter((r) => !data.activities.find((a) => a.id === r.id)!.actualFinish);
+  const HealthIcon = health.health === 'Red' ? CircleX : health.health === 'Amber' ? CircleAlert : CircleCheck;
 
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="01 · Executive Intelligence"
-        title="Is the project ready to deliver what it reports?"
-        subtitle={<>Status at data date {fmtDate(an.data.meta.dataDate)}. Every figure below is calculated live from the schedule network, the progress records and the constraint registers — reported progress, verified progress and execution readiness are measured separately.</>}
-        actions={<Link className="btn btn-primary" href="/risks/">Open risk detector <ArrowRight size={13} /></Link>}
+        title={t('Executive Overview')}
+        subtitle={T.ar ? 'مترو الرياض – الامتداد الشمالي (دراسة حالة توضيحية). جميع المؤشرات محسوبة من البرنامج الزمني والسجلات؛ لا يوجد رقم مُدخل يدوياً.' : `${an.data.meta.name}. Every figure on this page is calculated from the schedule and the registers; none is typed in.`}
       />
 
-      <div id="kpi-row" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Stat label="Planned progress" value={`${m.planned.toFixed(1)}%`} sub="Baseline value earned by data date" icon={<Target size={14} />} />
-        <Stat label="Reported progress" value={`${m.reported.toFixed(1)}%`} sub={`${signed(+(m.reported - m.planned).toFixed(1), 'pts')} vs planned`} icon={<Gauge size={14} />} />
-        <Stat label="Physical progress" value={`${m.physical.toFixed(1)}%`} sub={`${m.progressGap.toFixed(1)} pts below reported`} icon={<Layers size={14} />} />
-        <Stat label="Execution Readiness Index" value={`${m.eri.toFixed(0)}%`} tone={m.eri < 70 ? 'bad' : m.eri < 85 ? 'warn' : 'good'} sub={`${Object.values(an.readiness).filter((r) => r.inLookAhead).length} work fronts in ${an.data.meta.lookAheadDays}-wd look-ahead`} icon={<ShieldAlert size={14} />} />
-        <Stat label="Schedule risk status" value={scH.health} tone={tone(scH.health)} sub={`Reported programme: ${repH.health}`} icon={<AlertTriangle size={14} />} />
-        <Stat label="Open constraints" value={openConstraints} sub="Procurement, interface & site registers" icon={<Link2 size={14} />} />
-        <Stat label="Critical activities" value={critical.length} sub={`Open activities with TF ≤ ${an.data.meta.criticalTolerance} wd (scenario)`} />
-        <Stat label="Critical interfaces" value={critIfs.length} sub={critIfs.map((i) => i.id).join(', ') || 'None near-critical'} />
-        <Stat label="Hidden slippage" value={`${hidden} wd`} tone={hidden > 0 ? 'warn' : 'good'} sub="Constraint-aware vs reported completion" />
-        <Stat label="Next key milestone" value={<span className="text-[17px]">{upcoming[0] ? fmtDate(upcoming[0].unmitigated) : '—'}</span>} sub={upcoming[0]?.name} icon={<Flag size={14} />} />
+      <div className={cx('card flex flex-col gap-2 border-s-4 px-4 py-3 md:flex-row md:items-center', health.health === 'Red' ? 'border-s-red-600' : health.health === 'Amber' ? 'border-s-amber-500' : 'border-s-green-600')} data-testid="status-banner">
+        <div className="flex items-center gap-2">
+          <HealthIcon size={20} className={health.health === 'Red' ? 'text-red-600' : health.health === 'Amber' ? 'text-amber-600' : 'text-green-600'} />
+          <span className="font-semibold text-slate-900">{t('Project status')}: {t(health.health)}</span>
+        </div>
+        <span className="text-[13px] text-slate-600 md:ms-2">{L(health.reason)}</span>
+        <span className="text-[11.5px] text-slate-400 md:ms-auto" title={t('Red: completion after the contractual date. Amber: inside the contract but more than 10 wd behind baseline, or readiness below 70%. Green: otherwise.')}>{t('How the status is set')} ⓘ</span>
       </div>
 
-      {/* Two versions of the truth */}
-      <div id="readiness-gap" className="grid gap-4 xl:grid-cols-5">
-        <Card className="xl:col-span-2" eyebrow="B · The central question" title="Reported progress vs execution readiness">
-          <ProgressReadiness an={an} />
-        </Card>
-        <Card className="xl:col-span-3" eyebrow="Two versions of the truth" title="When will the project actually finish?">
-          <div className="grid gap-3 sm:grid-cols-3">
-            {[
-              { l: 'Baseline', d: an.finish.baseline, c: SERIES.baseline, s: 'Approved programme' },
-              { l: 'Reported programme', d: an.finish.reported, c: SERIES.reported, s: `${signed(an.reported.projectFinish - an.baseline.projectFinish)} · logic + statused durations` },
-              { l: 'Constraint-aware forecast', d: an.finish.unmitigated, c: SERIES.unmitigated, s: `${signed(an.unmitigated.projectFinish - an.baseline.projectFinish)} · verified progress + constraints` },
-            ].map((x) => (
-              <div key={x.l} className="rounded-lg border border-line bg-ink-850 p-3">
-                <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400"><span className="h-2 w-2 rounded-full" style={{ background: x.c }} />{x.l}</div>
-                <div className="num mt-1 text-[19px] font-semibold text-white">{fmtDate(x.d)}</div>
-                <div className="mt-0.5 text-[11.5px] text-slate-500">{x.s}</div>
-              </div>
-            ))}
-          </div>
-          <div className={cx('mt-3 rounded-lg border px-3.5 py-3 text-[13px] leading-relaxed', an.unmitigated.projectFinish > an.contractIdx ? 'border-rose-500/30 bg-rose-500/5 text-rose-100' : 'border-amber-500/30 bg-amber-500/5 text-amber-100')}>
-            The reported programme finishes <b>{an.contractIdx - an.reported.projectFinish >= 0 ? `${an.contractIdx - an.reported.projectFinish} wd inside` : `${an.reported.projectFinish - an.contractIdx} wd beyond`}</b> the contractual date ({fmtDate(an.data.meta.contractCompletion)}).
-            Once verified progress and {an.forecastAdjustments.filter((a) => a.kind !== 'Physical-progress remaining').length} register constraints are linked into the network, completion is{' '}
-            <b>{an.unmitigated.projectFinish > an.contractIdx ? `${an.unmitigated.projectFinish - an.contractIdx} wd beyond` : `${an.contractIdx - an.unmitigated.projectFinish} wd inside`}</b> contract.
-            The driving chain changes from <span className="num">{an.reported.criticalPath[0]}</span> to <LinkedText text={an.unmitigated.criticalPath.slice(0, 3).join(' → ')} />.
-          </div>
-        </Card>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
+        <Stat label={t('Planned progress')} value={T.pct(m.planned)} />
+        <Stat label={t('Reported progress')} value={T.pct(m.reported)} tone={m.progressVariance < -2 ? 'warn' : 'neutral'} sub={<><span dir="ltr">{m.progressVariance >= 0 ? '+' : '−'}{Math.abs(m.progressVariance).toFixed(1)} {t('pts')}</span> {t('vs planned')}</>} />
+        <Stat label={t('Verified progress')} value={T.pct(m.physical)} sub={<><span dir="ltr">−{m.progressGap.toFixed(1)} {t('pts')}</span> {T.ar ? 'مقابل المُبلغ' : 'vs reported'}</>} />
+        <Stat label={t('Forecast completion')} value={<span className="text-[18px]">{d(an.finish.forecast)}</span>} tone={fcVsContract > 0 ? 'bad' : 'neutral'} sub={<><DeltaWd n={fcVsBase} /> {T.ar ? 'مقابل خط الأساس' : 'vs baseline'}</>} id="kpi-forecast" />
+        <Stat label={t('vs contract')} value={<DeltaWd n={fcVsContract} />} tone={fcVsContract > 0 ? 'bad' : 'good'} sub={`${t('Contract completion')} ${d(an.data.meta.contractCompletion)}`} />
+        <Stat label={t('Execution readiness')} value={`${m.eri.toFixed(0)}%`} tone={m.eri < 70 ? 'warn' : 'good'} sub={t('next 90 working days')} id="kpi-eri" />
+        <Stat label={t('Open constraints')} value={cons.length} sub={T.ar ? `${cons.filter((c) => c.status === 'Blocked').length} معطّل` : `${cons.filter((c) => c.status === 'Blocked').length} blocked`} tone={cons.some((c) => c.status === 'Blocked') ? 'warn' : 'neutral'} />
+        <Stat label={t('High-priority warnings')} value={high.length} tone={warnings.some((w) => w.severity === 'Critical') ? 'bad' : 'neutral'} sub={T.ar ? `${warnings.filter((w) => w.severity === 'Critical').length} حرج` : `${warnings.filter((w) => w.severity === 'Critical').length} critical`} />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-5">
-        <Card className="xl:col-span-3" eyebrow="A · Weighted progress" title="Planned vs actual progress (S-curve)">
-          <SCurveChart an={an} which="unmitigated" />
-        </Card>
-        <Card className="xl:col-span-2" eyebrow="E · Emerging" title="Top 5 emerging schedule risks" right={<Link href="/risks/" className="text-[12px] text-cyan-300 hover:underline">All {risks.length} →</Link>}>
-          <ol className="space-y-2.5">
-            {risks.slice(0, 5).map((r) => (
-              <li key={r.id} className="rounded-lg border border-line/70 bg-ink-850 px-3 py-2.5">
-                <div className="flex items-center gap-2"><SeverityBadge s={r.severity} /><span className="num text-[11px] text-slate-500">{r.id}</span><span className="text-[11px] text-slate-500">· resolve by {fmtDate(r.requiredResolution)}</span></div>
-                <div className="mt-1 text-[12.5px] leading-snug text-slate-200"><LinkedText text={r.description} /></div>
-              </li>
-            ))}
-          </ol>
-        </Card>
-      </div>
-
-      <Card eyebrow="C · Key milestones" title="Project milestone timeline — baseline, reported, forecast and recovery">
-        <MilestoneTimeline an={an} showRecovery={an.measures.some((x) => x.applied)} />
-      </Card>
-
-      <div className="grid gap-4 xl:grid-cols-5">
-        <Card className="xl:col-span-3" eyebrow="D · Disciplines" title="Discipline performance breakdown">
-          <DisciplineChart rows={disc} />
-          <div className="mt-3 overflow-x-auto">
-            <table className="tbl">
-              <thead><tr><th>Discipline</th><th className="text-right">Planned</th><th className="text-right">Reported</th><th className="text-right">Physical</th><th className="text-right">SPI*</th><th className="text-right">Readiness</th><th className="text-right">Critical</th></tr></thead>
-              <tbody>
-                {disc.map((d) => (
-                  <tr key={d.discipline}>
-                    <td>{d.discipline}</td>
-                    <td className="num text-right">{d.planned.toFixed(0)}%</td>
-                    <td className="num text-right">{d.reported.toFixed(0)}%</td>
-                    <td className="num text-right">{d.physical.toFixed(0)}%</td>
-                    <td className={cx('num text-right', d.spi !== null && d.spi < 0.9 && 'text-amber-200')}>{d.spi?.toFixed(2) ?? '—'}</td>
-                    <td className={cx('num text-right', d.readiness !== null && d.readiness < 60 && 'text-rose-300')}>{d.readiness === null ? '—' : `${d.readiness.toFixed(0)}%`}</td>
-                    <td className="num text-right">{d.criticalActivities}</td>
-                  </tr>
+      {focus && focusAct && (
+        <div className="card border-amber-300 bg-amber-50/60 p-4" id="readiness-warning" data-testid="readiness-warning">
+          <div className="flex flex-col gap-3 md:flex-row md:items-start">
+            <AlertTriangle className="shrink-0 text-amber-600" size={22} />
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] font-semibold uppercase tracking-wide text-amber-800">{t('Readiness warning')}</div>
+              <p className="mt-0.5 text-[14.5px] font-semibold text-slate-900">
+                {T.ar
+                  ? `${name(focusAct)} مخطط بدؤه في ${d(focus.plannedStart)}، لكن ${focus.blockers.length} من متطلباته معطّلة.`
+                  : `${name(focusAct)} is planned to start ${d(focus.plannedStart)}, but ${focus.blockers.length} of its prerequisites are blocked.`}
+              </p>
+              <p className="mt-1 text-[13px] text-slate-700">
+                {T.ar
+                  ? `التقدم المُبلغ للأعمال السابقة يبدو مطمئناً، لكن شروط البدء غير متوفرة. ${an.forecast.byId[focus.id].totalFloat === 0 ? 'النشاط على المسار الحرج؛ أي تأخير فيه ينتقل مباشرة إلى تاريخ الإنجاز.' : ''} ${blockedStarts.length} نشاطاً قادماً لديه متطلب معطّل.`
+                  : `Progress on the preceding work looks reasonable, but the conditions to start are not in place. ${an.forecast.byId[focus.id].totalFloat === 0 ? 'It is on the critical path, so any delay here moves completion directly.' : ''} ${blockedStarts.length} upcoming starts have a blocked prerequisite.`}
+              </p>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {focus.blockers.map((b) => (
+                  <li key={b.ref} className="inline-flex items-center gap-1.5 rounded border border-amber-200 bg-white px-2 py-1 text-[12px]">
+                    <ReadyBadge s="Blocked" compact /> <span className="text-slate-600">{cat(b.category)}:</span> <Ref id={b.ref} />
+                  </li>
                 ))}
+              </ul>
+            </div>
+            <div className="flex shrink-0 gap-2">
+              <button className="btn btn-primary" onClick={() => openActivity(focus.id)} data-testid="investigate">{t('Investigate')}<ArrowRight size={14} className="rtl:rotate-180" /></button>
+              <Link className="btn" href="/readiness/">{t('Readiness & Constraints')}</Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="grid gap-4 xl:grid-cols-[1.1fr_1fr]">
+        <Card title={t('Management summary')}>
+          <div className="space-y-2.5 text-[13.5px] leading-relaxed text-slate-800" data-testid="mgmt-summary">
+            {summary.map((p, i) => <p key={i}>{L(p)}</p>)}
+          </div>
+        </Card>
+        <Card title={t('Completion dates')} sub={T.ar ? 'الإنجاز حسب كل برنامج مقابل التاريخ التعاقدي' : 'Completion by programme against the contractual date'}>
+          <CompletionStrip an={an} keys={['baseline', 'reported', 'forecast', ...(an.hasScenario ? ['unmitigated' as const] : []), 'recovery']} />
+        </Card>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[1.25fr_1fr]">
+        <Card title={t('S-curve')} sub={t('Cumulative weighted progress')}><SCurveChart an={an} /></Card>
+        <Card title={t('Critical path status')} id="cp-card">
+          <p className="text-[13px] text-slate-700">{t('Critical path runs through')}:</p>
+          <ol className="mt-2 space-y-1">
+            {cpOpen.map((id, i) => {
+              const a = data.activities.find((x) => x.id === id)!;
+              const isNew = cp.entered.includes(id);
+              return (
+                <li key={id} className="flex items-center gap-2 text-[12.5px]">
+                  <span className="w-5 text-end text-slate-400 num">{i + 1}</span>
+                  <ActLink id={id} /> <span className="truncate text-slate-800">{name(a)}</span>
+                  {isNew && <span className="chip ms-auto bg-amber-50 text-amber-800 ring-amber-200">{T.ar ? 'جديد على المسار' : 'new on path'}</span>}
+                </li>
+              );
+            })}
+          </ol>
+          <p className="mt-3 text-[12px] text-slate-500">
+            {cp.entered.length
+              ? (T.ar ? `${cp.entered.length} من الأنشطة دخلت المسار الحرج مقارنة بالبرنامج المُبلغ، الذي يمر عبر ${cp.reported.slice(0, 3).join(' ← ')}.` : `${cp.entered.length} activities are on the critical path that the reported programme does not show (it runs through ${cp.reported.slice(0, 3).join(' → ')}).`)
+              : t('unchanged')}
+          </p>
+        </Card>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card title={t('Upcoming milestones')} pad={false}>
+          <div className="overflow-x-auto">
+            <table className="tbl">
+              <thead><tr><th>{t('Milestone')}</th><th>{t('Baseline')}</th><th>{t('Current forecast')}</th><th>{t('Variance')}</th><th>{t('Total float')}</th></tr></thead>
+              <tbody>
+                {nextMs.map((r) => {
+                  const a = data.activities.find((x) => x.id === r.id)!;
+                  return (
+                    <tr key={r.id}>
+                      <td><ActLink id={r.id} /> <span className="ms-1">{name(a)}</span></td>
+                      <td className="num whitespace-nowrap">{d(r.dates.baseline)}</td>
+                      <td className="num whitespace-nowrap font-medium">{d(r.dates.forecast)}</td>
+                      <td><DeltaWd n={r.variance.forecast} /></td>
+                      <td className="num">{r.float.forecast === null ? '—' : r.float.forecast <= 0 ? <CritTag /> : wd(r.float.forecast)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-            <p className="mt-1.5 text-[11px] text-slate-500">*SPI proxy = physical ÷ planned progress. Readiness “—” = no work fronts in the look-ahead window.</p>
           </div>
         </Card>
-        <Card className="xl:col-span-2" eyebrow="F · Decisions" title="Management attention required">
-          <ul className="space-y-2.5">
-            {report.decisions.slice(0, 6).map((d, i) => (
-              <li key={i} className="flex gap-2.5 text-[12.5px] leading-snug text-slate-300">
-                <span className="num mt-0.5 h-5 w-5 shrink-0 rounded-md bg-cyan-500/10 text-center text-[11px] leading-5 text-cyan-300">{i + 1}</span>
-                <span><LinkedText text={d} /></span>
+        <Card title={t('High-priority warnings')} right={<Link href="/risks/" className="text-[12.5px] font-medium text-blue-700 hover:underline">{t('View all')}</Link>} pad={false}>
+          <ul className="divide-y divide-line">
+            {high.slice(0, 6).map((w) => (
+              <li key={w.id} className="flex items-start gap-3 px-4 py-2.5">
+                <SevBadge s={w.severity} />
+                <div className="min-w-0 text-[13px]">
+                  <div className="font-medium text-slate-900">{L(w.title)}</div>
+                  <div className="text-[12px] text-slate-500">{t('Owner')}: {T.party(w.owner)} · {t('Resolve by')}: {w.resolveBy ? d(w.resolveBy) : t('Act now')}</div>
+                </div>
               </li>
             ))}
           </ul>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <StatusPill tone={tone(repH.health)}>Reported: {repH.health}</StatusPill>
-            <StatusPill tone={tone(scH.health)}>Forecast: {scH.health}</StatusPill>
-          </div>
-          <p className="mt-2 text-[11.5px] text-slate-500">{scH.reason}.</p>
         </Card>
       </div>
+
+      <Card title={t('Discipline progress')}><DisciplineChart rows={disc} /></Card>
+      <p className="text-[12px] text-slate-500">{t('Working calendar')}: {t('Sunday–Thursday working week; Friday and Saturday off; public holidays excluded. All durations, lags and float are in working days.')}</p>
     </div>
   );
 }
