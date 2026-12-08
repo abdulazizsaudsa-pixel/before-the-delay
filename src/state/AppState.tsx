@@ -53,7 +53,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setHydrated(true);
   }, []);
   useEffect(() => {
-    if (hydrated) localStorage.setItem(KEY, JSON.stringify({ inputs, presentation }));
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ inputs, presentation }));
+    } catch {
+      /* storage unavailable (e.g. sandboxed viewer) — the session still works */
+    }
   }, [inputs, presentation, hydrated]);
 
   const { analysis, risks, error } = useMemo(() => {

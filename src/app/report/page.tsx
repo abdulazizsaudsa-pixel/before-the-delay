@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { useAnalysis, useApp } from '@/state/AppState';
 import { PageHeader } from '@/components/ui';
@@ -21,13 +21,23 @@ export default function ReportPage() {
   const disc = useMemo(() => disciplineBreakdown(an), [an]);
   const m = an.metrics;
   const f = (i: number) => fmtDate(an.cal.dateOf(i));
+  const [printNote, setPrintNote] = useState<string | null>(null);
+  const exportPdf = () => {
+    // Inside an embedded/sandboxed viewer the browser blocks printing.
+    if (window.self !== window.top) {
+      setPrintNote('PDF export is blocked inside this embedded viewer. Run the full application (npm run dev) and use Export to PDF, or open this page in its own browser tab.');
+      return;
+    }
+    window.print();
+  };
 
   return (
     <div>
       <div className="no-print">
         <PageHeader eyebrow="08 · Executive Report" title="Management report — current scenario"
           subtitle="Generated from the live calculation engine for the scenario currently selected in the simulator and recovery workspace. Export uses the browser’s print engine with an A4 print stylesheet (choose “Save as PDF”)."
-          actions={<button className="btn btn-primary" onClick={() => window.print()}><Printer size={13} /> Export to PDF</button>} />
+          actions={<button className="btn btn-primary" onClick={exportPdf}><Printer size={13} /> Export to PDF</button>} />
+        {printNote && <p className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[12.5px] text-amber-100">{printNote}</p>}
       </div>
 
       <article className="report-page mx-auto max-w-[860px] rounded-lg bg-white px-8 py-9 text-[12.5px] leading-relaxed text-slate-800 shadow-2xl md:px-12">
