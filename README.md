@@ -183,4 +183,5 @@ tests/          Vitest
 - Register items, interfaces and procurement on activities already in progress are flagged but not applied as SNET constraints, because the affected share of the remaining scope is unknown.
 - Every readiness category has the same weight in the index.
 - Recovery cost is not quantified.
-- All data is fictional and outputs are illustrative.
+- All data is fictional and outputs are illustrative.Built by Abdulaziz Alotaibi — Planning & Project Controls Engineer
+- 
