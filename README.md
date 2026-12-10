@@ -32,7 +32,7 @@ Requirements: Node.js 18.18+ (tested on Node 22) and npm.
 ```bash
 npm install
 npm run dev                     # http://localhost:3000
-npm test                        # 47 unit tests (engine, readiness, actions, warnings)
+npm test                        # 58 unit tests (engine, readiness, actions, warnings, daily workspace)
 npm run typecheck               # TypeScript strict
 STATIC_EXPORT=1 npm run build   # static site in ./out, for any static host
 npm run build:standalone        # single self-contained HTML file in ./dist-standalone
@@ -40,11 +40,47 @@ npm run build:standalone        # single self-contained HTML file in ./dist-stan
 
 There is no backend, database, paid API or AI service. All state (edits, register changes, levers, actions and language) is saved in the browser's `localStorage` under `before-the-delay.v2`. **Reset demo data** in the top bar restores the original dataset.
 
+## The daily planning workspace
+
+The application opens straight into one working screen, built for a planner preparing the daily coordination meeting. It answers three questions: **what is at risk, why, and what to do before the meeting.** There is no mode selection, welcome screen or guided tour.
+
+1. **Project overview**: schedule status (with the rule that sets it), forecast vs contract completion, activities requiring attention, critical and near-critical counts, the next key milestone and the reporting date.
+2. **Schedule risk analysis**: six checks run on every update, each with the number it measured:
+   - negative or low float (against the contract date);
+   - delayed predecessors;
+   - missing dependencies (open starts and ends in the logic);
+   - upcoming milestones later than reported;
+   - deteriorating progress (verified behind reported);
+   - interface and readiness constraints.
+
+   Selecting a check filters the action list.
+3. **Priority action list**: one line per activity. Each line has the ID and name, the risk, the schedule impact (float to contract and finish shift against the reported programme), the priority, the recommended planner action and the responsible discipline. **Causes are listed before consequences**: a late test or milestone is shown as the result of the activity that drives it, so the action goes where it can work.
+4. **Impact analysis** for the selected line:
+   - why it is at risk;
+   - forecast dates and both float measures;
+   - the dependency chain (driving predecessors → activity → the work it drives), clickable;
+   - affected successors;
+   - downstream milestones, with a **slip test** (+5 / +10 / +20 wd) that re-runs the whole network;
+   - suggested mitigation, with the recovery actions and library options linked to it and their calculated gain.
+5. **Planner's daily brief**, generated from the same results:
+   - the top three threats;
+   - the parties that need to coordinate;
+   - decisions needed (approve a recovery action with its calculated gain, re-status progress, whether the plan is enough);
+   - actions for today.
+
+   **Copy as text** puts it in the clipboard for an email or the minutes.
+
+The other tabs (schedule, readiness, network, warnings, simulator, recovery, procurement and interfaces, report) are the detailed records behind the workspace. **Activity record & progress** in the impact panel edits progress in place, and the whole workspace recalculates. If a what-if scenario is set in the simulator, the workspace says so and offers **Clear scenario**.
+
+**Two float measures.** *Total float* is measured to the forecast completion (0 = critical path). *Float to contract* is measured to the contractual completion date, as a schedule with a finish-by constraint would report it, so it is negative when the work is already late against the contract. In the demo data the critical path is at −15 wd.
+
+`npm run build:standalone` produces one self-contained file, `dist-standalone/index.html`.
+
 ## Modules
 
 | | Page | What it does |
 |---|---|---|
-| A | **Executive Overview** | Calculated KPIs. Planned vs reported vs verified progress, with the variance in points. Forecast vs baseline and contract completion. Critical-path status and change. Open constraints. High-priority warnings. Upcoming milestones. S-curve. Discipline breakdown. A plain-language management summary generated from the results. |
+| A | **Daily Workspace** | The main screen (see above): overview, six risk checks, priority action list, impact analysis with slip test, and the generated daily brief. Logic in `src/modules/daily/workspace.ts`. |
 | B | **Project Schedule** | All 60 activities in table and Gantt views. Columns: ID, WBS, name, discipline, planned, actual and forecast dates, original and remaining duration, reported and verified progress, total float, critical flag and responsible party. Filters for discipline, status, criticality, displayed schedule and search. **Inline editing** of actual dates, reported and verified progress and remaining duration triggers a full recalculation. A toast shows how each programme's finish moved. |
 | C | **Readiness & Constraints** | A matrix of 7 categories for each upcoming activity, each Ready, Pending or Blocked, plus a score and what blocks the start. An editable **constraint register** (status, owner, due date, comments, and add/delete). A non-Ready register item becomes a start-no-earlier-than constraint on its activities. |
 | D | **Dependency Intelligence** | Network built with **@xyflow/react** from the real relationships. Critical path, predecessor and successor tracing, preferential vs mandatory links, float per node and blocked-prerequisite markers. The side panel shows the driving chain, affected milestones and blockers. |
@@ -53,7 +89,6 @@ There is no backend, database, paid API or AI service. All state (edits, registe
 | G | **Recovery Planning** | Action plan CRUD: description, kind, responsible, target date, related constraint/option, expected benefit and status. The **calculated** benefit is shown standalone and within the plan, next to the owner's estimate. A library of 9 technical options, each with prerequisites checked against the data. |
 | H | **Procurement & Interfaces** | Editable procurement packages (approval, delivery, acceptance) and interface items. Both are linked to the activities they hold, with the schedule consequence shown. |
 | I | **Management Report** | Eight sections: status, progress, forecast completion, critical path, top risks, open constraints, milestone impacts and recommended actions. **Export PDF** uses the browser's print engine with an A4 stylesheet, in English or Arabic. |
-| — | **Guided demo** | The top-bar **Demo** button runs a 9-step story with live narration: status → readiness warning → the NE2 handover activity → readiness matrix → dependency trace → critical path → +14 handover scenario → recovery plan → report. |
 | — | **About** | Disclaimer, data scope and assumptions. |
 
 ## Calculation engine (`src/modules`)
@@ -113,7 +148,7 @@ Severity:
 - **Medium**: float ≤ 40 wd.
 - **Low**: otherwise.
 
-### Tests (`tests/engine.test.ts`, 47)
+### Tests (`tests/engine.test.ts` 47, `tests/workspace.test.ts` 11)
 The specification scenarios:
 - linear chain
 - parallel activities
@@ -139,6 +174,7 @@ Also covered:
 - honest action benefits
 - a recovery withdrawn when its prerequisite breaks
 - completeness of each warning
+- workspace: overview agrees with the CPM result, float-to-contract arithmetic, issue ranking (causes before consequences), every consequence traced to a cause, category counts, the logic check catching a removed predecessor, the dependency chain, the slip test (critical work moves completion day for day, float absorbs the rest), linked recovery options, and the brief recalculating after a progress edit
 
 ## Dataset (`src/data`) — fictional
 - Fictional stations NE1, NE2 and NE3, plus a guideway.
@@ -149,11 +185,11 @@ Also covered:
 ## Structure
 ```
 src/
-  app/          pages: overview, schedule, readiness, dependencies, risks, simulator, recovery, control, report, about
-  components/   shell, UI primitives, Gantt (SVG), charts (Recharts), activity drawer, demo controller, recalculation toast
+  app/          pages: daily workspace, schedule, readiness, dependencies, risks, simulator, recovery, control, report, about
+  components/   shell, UI primitives, Gantt (SVG), charts (Recharts), activity drawer, recalculation toast
   data/         fictional schedule, registers, readiness items, actions, parties
   i18n/         bilingual text helpers, Arabic dictionary, useT hook
-  modules/      scheduling · readiness · risk · dependencies · simulation · recovery · reporting · editing (business logic, no React)
+  modules/      daily · scheduling · readiness · risk · dependencies · simulation · recovery · reporting · editing (business logic, no React)
   state/        React context + localStorage persistence
   types/        domain types
 standalone/     esbuild bundle into one HTML file

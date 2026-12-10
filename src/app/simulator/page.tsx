@@ -42,7 +42,7 @@ export default function SimulatorPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={t('Impact Simulator')}
+      <PageHeader title={t('What-if Simulator')}
         subtitle={T.ar ? 'غيّر الروافع لترى كيف ينتقل التأخير عبر الشبكة، ثم قارن خط الأساس والتوقع الحالي والسيناريو دون تدخل والسيناريو مع التعافي.' : 'Move the levers to see how a delay travels through the network, then compare the baseline, the current forecast, the scenario without intervention and the scenario with recovery.'}
         actions={<><button className="btn" onClick={demoPreset} data-testid="preset">{t('Preset')}: +14 / +10 / +7</button><button className="btn" onClick={reset}><RotateCcw size={14} />{t('Reset levers')}</button></>} />
 

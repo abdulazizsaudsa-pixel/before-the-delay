@@ -34,8 +34,6 @@ interface AppState {
   openActivity: (id: string | null) => void;
   focusNode: string | null;
   setFocusNode: (id: string | null) => void;
-  demo: { active: boolean; step: number };
-  setDemo: (d: { active: boolean; step: number }) => void;
   toast: Toast | null;
   dismissToast: () => void;
   hydrated: boolean;
@@ -63,7 +61,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [lang, setLangRaw] = useState<Lang>('en');
   const [selectedActivity, openActivity] = useState<string | null>(null);
   const [focusNode, setFocusNode] = useState<string | null>(null);
-  const [demo, setDemo] = useState({ active: false, step: 0 });
   const [toast, setToast] = useState<Toast | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const pending = useRef<Bi | null>(null);
@@ -158,7 +155,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const value: AppState = {
     data, inputs, lang, setLang, analysis, warnings, error,
     updateActivity, updateItem, deleteItem, updateProcurement, updateInterface, setLevers, saveAction, deleteAction, newActionId, resetDemo,
-    selectedActivity, openActivity, focusNode, setFocusNode, demo, setDemo,
+    selectedActivity, openActivity, focusNode, setFocusNode,
     toast, dismissToast: () => setToast(null), hydrated,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

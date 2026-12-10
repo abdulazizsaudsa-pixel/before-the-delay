@@ -20,7 +20,7 @@ export default function RisksPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={t('Risk & Early Warning')}
+      <PageHeader title={t('Early Warnings')}
         subtitle={T.ar ? `${warnings.length} إنذاراً مبكراً من ${Object.keys(RULES).length} قواعد ثابتة، مقيّمة على ${an.hasScenario ? 'السيناريو المحدد دون تدخل' : 'التوقع الحالي'}. كل إنذار يذكر ما حدث، والدليل، والمتأثر، وسبب أهميته، والإجراء، والمسؤول.` : `${warnings.length} early warnings from ${Object.keys(RULES).length} fixed rules, evaluated on ${an.hasScenario ? 'the selected scenario without intervention' : 'the current forecast'}. Each states what happened, the evidence, what is affected, why it matters, the action to consider and who owns it.`} />
 
       <div className="card flex flex-wrap items-end gap-3 px-4 py-3">

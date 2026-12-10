@@ -123,7 +123,7 @@ function Inner() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={t('Dependency Intelligence')}
+      <PageHeader title={t('Dependency Network')}
         subtitle={T.ar ? 'شبكة الأنشطة مبنية من العلاقات الفعلية في البرنامج. اختر نشاطاً لعرض سوابقه ولواحقه والأثر اللاحق حتى المعالم.' : 'The activity network, built from the actual relationships in the programme. Select an activity to see its predecessors, successors and downstream impact up to the milestones.'} />
       <div className="card flex flex-wrap items-end gap-3 px-4 py-3">
         <label><span className="label">{t('Activity')}</span>

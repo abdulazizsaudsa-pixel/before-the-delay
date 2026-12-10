@@ -2,10 +2,10 @@
 /** Hash-based replacement for next/navigation in the single-file build (#schedule ↔ /schedule/). */
 import { useSyncExternalStore } from 'react';
 
-export const toHash = (path: string) => path.replace(/^\/|\/$/g, '') || 'executive';
+export const toHash = (path: string) => path.replace(/^\/|\/$/g, '') || 'workspace';
 export const toPath = (hash: string) => {
   const h = hash.replace(/^#/, '');
-  return !h || h === 'executive' ? '/' : `/${h}/`;
+  return !h || h === 'workspace' || h === 'executive' ? '/' : `/${h}/`;
 };
 const sub = (cb: () => void) => {
   window.addEventListener('hashchange', cb);
