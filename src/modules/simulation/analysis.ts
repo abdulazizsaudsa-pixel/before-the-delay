@@ -108,7 +108,9 @@ export function analyze(data: ProjectData, calendar: CalendarDef, inputs: Scenar
   });
 
   /* Library of options (for adding to the plan) */
-  const measures: MeasureEvaluation[] = RECOVERY_MEASURES.map((m) => {
+  // The recovery library is written for the demonstration network; it is not offered for imported schedules.
+  const library = data.source === 'p6' ? [] : RECOVERY_MEASURES;
+  const measures: MeasureEvaluation[] = library.map((m) => {
     const { results, feasible } = evaluatePrereqs(m, ctx);
     let gain: number | null = null;
     if (feasible) {

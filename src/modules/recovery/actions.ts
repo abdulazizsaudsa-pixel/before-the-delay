@@ -64,8 +64,9 @@ export function checkAction(action: RecoveryAction, ctx: RecoveryContext, cal: W
     checks.push({ label: bi('Installation resource availability ≥ 90%', 'توفر موارد التركيب ≥ 90%'), met: inputs.resourceAvailability >= 90, evidence: bi(`${inputs.resourceAvailability}%`, `${inputs.resourceAvailability}%`) });
     checks.push({ label: bi('Extra crew between 1% and 100%', 'الفريق الإضافي بين 1% و100%'), met: pct > 0 && pct <= 100, evidence: bi(`+${pct}%`, `+${pct}%`) });
   } else {
-    const m = RECOVERY_MEASURES.find((x) => x.id === action.relatedRef);
-    if (!m) checks.push({ label: bi('Option selected from the recovery library', 'خيار محدد من مكتبة التعافي'), met: false, evidence: bi('None', 'لا يوجد') });
+    const m = data.source === 'p6' ? undefined : RECOVERY_MEASURES.find((x) => x.id === action.relatedRef);
+    if (data.source === 'p6') checks.push({ label: bi('Library options apply to the demonstration network only', 'خيارات المكتبة خاصة بشبكة العرض فقط'), met: false, evidence: bi('Imported P6 schedule', 'برنامج مستورد من P6') });
+    else if (!m) checks.push({ label: bi('Option selected from the recovery library', 'خيار محدد من مكتبة التعافي'), met: false, evidence: bi('None', 'لا يوجد') });
     else checks.push(...evaluatePrereqs(m, ctx).results);
   }
   if (action.targetDate && tIdx < D) {

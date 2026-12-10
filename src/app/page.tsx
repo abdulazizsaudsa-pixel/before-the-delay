@@ -82,7 +82,9 @@ export default function DailyWorkspace() {
           <h1 className="text-[19px] font-semibold text-slate-900">{tx('Daily planning workspace', 'مساحة التخطيط اليومية')}</h1>
           <p className="text-[12.5px] text-slate-600">{tx('What is at risk, why, and what to do before today’s coordination meeting. Every figure is calculated from the schedule logic and the constraint registers.', 'ما المعرّض للخطر، ولماذا، وما المطلوب قبل اجتماع التنسيق اليوم. كل رقم محسوب من منطق البرنامج الزمني وسجلات القيود.')}</p>
         </div>
-        <p className="text-[11.5px] text-slate-500">{tx('Illustrative case study — fictional data, not a real project.', 'دراسة حالة توضيحية — بيانات افتراضية وليست مشروعاً حقيقياً.')}</p>
+        <p className="text-[11.5px] text-slate-500" data-testid="data-source">{T.imported
+          ? tx(`Imported from Primavera P6 (.xer)${data.meta.scope ? `: ${data.meta.scope}` : ''}`, `مستورد من Primavera P6 ‏(.xer)${data.meta.scope ? `: ${data.meta.scope}` : ''}`)
+          : tx('Illustrative case study — fictional data, not a real project.', 'دراسة حالة توضيحية — بيانات افتراضية وليست مشروعاً حقيقياً.')}</p>
       </div>
 
       {o.scenarioActive && (
@@ -212,8 +214,8 @@ export default function DailyWorkspace() {
         </div>
       </Section>
       <p className="text-[11.5px] text-slate-500">
-        {tx('Float is in working days (Sunday–Thursday calendar). “Float to contract” measures float against the contractual completion date, so negative values mean the activity is already late against the contract. Findings show what the data indicates; each needs confirmation with the responsible party.',
-          'الفائض بأيام العمل (تقويم الأحد–الخميس). "الفائض حتى العقد" يقيس الفائض مقابل تاريخ الإنجاز التعاقدي، فالقيمة السالبة تعني أن النشاط متأخر فعلاً مقابل العقد. النتائج تعرض ما تشير إليه البيانات، وكل منها يحتاج تأكيداً من الطرف المسؤول.')}
+        {tx(`Float is in working days (${T.workWeek} calendar). “Float to contract” measures float against the contractual completion date, so negative values mean the activity is already late against the contract. Findings show what the data indicates; each needs confirmation with the responsible party.`,
+          `الفائض بأيام العمل (تقويم ${T.workWeek}). "الفائض حتى العقد" يقيس الفائض مقابل تاريخ الإنجاز التعاقدي، فالقيمة السالبة تعني أن النشاط متأخر فعلاً مقابل العقد. النتائج تعرض ما تشير إليه البيانات، وكل منها يحتاج تأكيداً من الطرف المسؤول.`)}
       </p>
     </div>
   );

@@ -17,6 +17,10 @@ export interface ProjectData {
   /** Readiness & constraint register (site handover, drawings, permits/access, resources). */
   items: ReadinessItem[];
   facts: Record<string, boolean>;
+  /** Working calendar of the project (imported schedules); the demo uses the KSA calendar. */
+  calendar?: CalendarDef;
+  /** 'p6' = imported from a Primavera P6 .xer file; otherwise the fictional demonstration data. */
+  source?: 'demo' | 'p6';
 }
 
 /* ========================================================================== */

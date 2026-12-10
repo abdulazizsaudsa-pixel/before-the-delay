@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { InterfaceItem, ProcurementPackage, ReadinessItem, RecoveryAction } from '@/types';
 import { CALENDAR, defaultInputs, seedData } from '@/data';
 import { analyze, type Analysis } from '@/modules/simulation/analysis';
-import type { ProjectData, ScenarioInputs } from '@/modules/simulation/engine';
+import { DEFAULT_LEVERS, type ProjectData, type ScenarioInputs } from '@/modules/simulation/engine';
 import { detectRisks, type Warning } from '@/modules/risk/rules';
 import { applyActivityPatch, applyInterfacePatch, applyItemPatch, applyProcurementPatch, type ActivityPatch } from '@/modules/editing/edits';
 import { nextActionId } from '@/modules/recovery/actions';
@@ -30,6 +30,8 @@ interface AppState {
   deleteAction: (id: string) => void;
   newActionId: () => string;
   resetDemo: () => void;
+  /** Replace the project with an imported schedule (e.g. a P6 .xer file). */
+  loadProject: (d: ProjectData) => void;
   selectedActivity: string | null;
   openActivity: (id: string | null) => void;
   focusNode: string | null;
@@ -88,7 +90,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const { analysis, warnings, error } = useMemo(() => {
     try {
-      const an = analyze(data, CALENDAR, inputs);
+      const an = analyze(data, data.calendar ?? CALENDAR, inputs);
       return { analysis: an, warnings: detectRisks(an), error: null };
     } catch (e) {
       return { analysis: null, warnings: [], error: (e as Error).message };
@@ -150,11 +152,19 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     openActivity(null);
     setFocusNode(null);
   }, []);
+  const loadProject = useCallback((d: ProjectData) => {
+    pending.current = null;
+    prev.current = null;
+    setData(d);
+    setInputs({ ...structuredClone(DEFAULT_LEVERS), actions: [] });
+    openActivity(null);
+    setFocusNode(null);
+  }, []);
   const setLang = useCallback((l: Lang) => setLangRaw(l), []);
 
   const value: AppState = {
     data, inputs, lang, setLang, analysis, warnings, error,
-    updateActivity, updateItem, deleteItem, updateProcurement, updateInterface, setLevers, saveAction, deleteAction, newActionId, resetDemo,
+    updateActivity, updateItem, deleteItem, updateProcurement, updateInterface, setLevers, saveAction, deleteAction, newActionId, resetDemo, loadProject,
     selectedActivity, openActivity, focusNode, setFocusNode,
     toast, dismissToast: () => setToast(null), hydrated,
   };

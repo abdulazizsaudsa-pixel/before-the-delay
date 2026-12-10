@@ -177,6 +177,27 @@ export function buildWorkspace(an: Analysis, warnings: Warning[]): Workspace {
     owner: byId.get(id)!.responsible, sources: [id],
   }));
 
+  /* Negative float in the look-ahead window, on work no other check has flagged */
+  const horizon = an.D + an.data.meta.lookAheadDays;
+  let nf = 0;
+  for (const a of acts) {
+    if (a.actualFinish || findings.has(a.id)) continue;
+    const ftc = floatToContract(an, a.id);
+    const st = sc.byId[a.id];
+    if (ftc === null || ftc >= 0 || (!a.actualStart && st.es > horizon)) continue;
+    const drv = st.driver.kind === 'logic' && st.driver.ref ? st.driver.ref : null;
+    add(a.id, {
+      ref: `NF-${String(++nf).padStart(2, '0')}`, rule: bi('Negative float (look-ahead)', 'فائض سالب (المدى القريب)'), category: 'float', severity: 'Critical',
+      title: bi(`Negative float: ${wdS(ftc)} wd against the contract date`, `فائض سالب: ${wdS(ftc)} يوم عمل مقابل التاريخ التعاقدي`),
+      detail: bi(`${a.actualStart ? 'In progress' : `Due to start ${dateBi(an.cal.dateOf(st.es)).en}`}, within the next ${an.data.meta.lookAheadDays} working days. The path through it finishes ${-ftc} wd after the contract date.`,
+        `${a.actualStart ? 'قيد التنفيذ' : `موعد بدئه ${dateBi(an.cal.dateOf(st.es)).ar}`}، خلال ${an.data.meta.lookAheadDays} يوم عمل القادمة. المسار المار به ينتهي بعد التاريخ التعاقدي بـ ${-ftc} يوم عمل.`),
+      evidence: [bi(`Total float ${st.totalFloat} wd · float to contract ${wdS(ftc)} wd`, `الفائض الكلي ${st.totalFloat} يوم عمل · الفائض حتى العقد ${wdS(ftc)} يوم عمل`)],
+      action: bi(`Recover ${-ftc} wd on this path: confirm the remaining duration with ${a.responsible}, look for overlap with ${drv ?? 'its driving predecessor'} or added resources, and agree the recovery at the meeting.`,
+        `استعادة ${-ftc} يوم عمل على هذا المسار: تأكيد المدة المتبقية مع ${a.responsible}، ودراسة التداخل مع ${drv ?? 'النشاط السابق الحاكم'} أو زيادة الموارد، والاتفاق على المعالجة في الاجتماع.`),
+      owner: a.responsible, sources: [a.id],
+    });
+  }
+
   /* Issues: one per activity */
   const draft: Issue[] = [...findings.entries()].map(([id, fs]) => {
     fs.sort((x, y) => SEV_RANK[x.severity] - SEV_RANK[y.severity]);
@@ -186,6 +207,7 @@ export function buildWorkspace(an: Analysis, warnings: Warning[]): Workspace {
     const cats = new Set(fs.map((f) => f.category));
     if (ftc !== null && ftc <= near) cats.add('float');
     const consequence = fs.every((f) => {
+      if (f.ref.startsWith('NF')) return true;
       const w = warnings.find((x) => x.id === f.ref);
       return !!w && CONSEQUENCE_RULES.includes(w.rule);
     });
@@ -206,6 +228,8 @@ export function buildWorkspace(an: Analysis, warnings: Warning[]): Workspace {
   const causeIds = new Set(draft.filter((i) => i.kind === 'cause').map((i) => i.activityId));
   for (const i of draft) {
     if (i.kind === 'consequence') i.drivenBy = drivingChain(sc, i.activityId, byId).slice(1).find((x) => causeIds.has(x)) ?? null;
+    // No flagged cause upstream: the activity itself is where to act.
+    if (i.kind === 'consequence' && !i.drivenBy) i.kind = 'cause';
   }
   const issues = draft.sort((x, y) =>
     SEV_RANK[x.priority] - SEV_RANK[y.priority]
@@ -360,8 +384,10 @@ export function buildBrief(an: Analysis, ws: Workspace): Brief {
     const f = i.findings[0];
     const st = shortTitle(f, a);
     const ftc = i.floatToContract === null ? '—' : `${wdS(i.floatToContract)} wd`;
-    return bi(`${a.id} ${a.name} — ${st.en}. Float to contract ${ftc}; finish ${wdS(i.finishShift)} wd vs reported.`,
-      `${a.id} ${a.nameAr} — ${st.ar}. الفائض حتى العقد ${i.floatToContract === null ? '—' : `${wdS(i.floatToContract)} يوم عمل`}؛ الانتهاء ${wdS(i.finishShift)} يوم عمل مقابل المُبلغ.`);
+    const fsEn = i.finishShift ? `; finish ${wdS(i.finishShift)} wd vs reported` : '';
+    const fsAr = i.finishShift ? `؛ الانتهاء ${wdS(i.finishShift)} يوم عمل مقابل المُبلغ` : '';
+    return bi(`${a.id} ${a.name} — ${st.en}. Float to contract ${ftc}${fsEn}.`,
+      `${a.id} ${a.nameAr} — ${st.ar}. الفائض حتى العقد ${i.floatToContract === null ? '—' : `${wdS(i.floatToContract)} يوم عمل`}${fsAr}.`);
   });
 
   /* Coordination: parties around each Critical / High cause */
@@ -401,7 +427,10 @@ export function buildBrief(an: Analysis, ws: Workspace): Brief {
   }
   const rc = an.finishIdx.recovery - an.contractIdx;
   if (o.vsContract > 0) {
-    decisions.push(rc > 0
+    const applied = an.actions.filter((x) => x.applied).length;
+    decisions.push(!applied
+      ? bi(`No recovery action is in the plan yet: completion stays ${o.vsContract} wd after the contract date. Decide the recovery measures to develop.`, `لا يوجد إجراء تعافٍ في الخطة بعد: الإنجاز يبقى بعد التاريخ التعاقدي بـ ${o.vsContract} يوم عمل. يلزم قرار بإجراءات التعافي المطلوب إعدادها.`)
+      : rc > 0
       ? bi(`The recovery plan as it stands still finishes ${rc} wd after the contract date: further measures are needed.`, `خطة التعافي الحالية ما زالت تنتهي بعد التاريخ التعاقدي بـ ${rc} يوم عمل: يلزم إجراءات إضافية.`)
       : bi(`With the feasible recovery actions the forecast returns to ${dateBi(an.finish.recovery).en}, ${-rc} wd inside the contract date.`, `مع إجراءات التعافي الممكنة يعود التوقع إلى ${dateBi(an.finish.recovery).ar}، قبل التاريخ التعاقدي بـ ${-rc} يوم عمل.`));
   }
@@ -419,8 +448,8 @@ export function buildBrief(an: Analysis, ws: Workspace): Brief {
 export function briefText(an: Analysis, b: Brief, lang: 'en' | 'ar'): string {
   const L = (x: Bi) => x[lang];
   const h = lang === 'ar'
-    ? ['ملخص التخطيط اليومي', 'أهم ثلاثة مخاطر على البرنامج', 'أنشطة تحتاج تنسيقاً', 'قرارات مطلوبة من فريق المشروع', 'إجراءات اليوم', 'بيانات افتراضية لدراسة حالة توضيحية']
-    : ['Daily planning brief', 'Top three schedule threats', 'Coordination required', 'Decisions needed from the project team', 'Actions for today', 'Fictional data — illustrative case study'];
+    ? ['ملخص التخطيط اليومي', 'أهم ثلاثة مخاطر على البرنامج', 'أنشطة تحتاج تنسيقاً', 'قرارات مطلوبة من فريق المشروع', 'إجراءات اليوم', an.data.source === 'p6' ? `مستورد من Primavera P6 ‏(.xer): ${an.data.meta.name}` : 'بيانات افتراضية لدراسة حالة توضيحية']
+    : ['Daily planning brief', 'Top three schedule threats', 'Coordination required', 'Decisions needed from the project team', 'Actions for today', an.data.source === 'p6' ? `Imported from Primavera P6 (.xer): ${an.data.meta.name}` : 'Fictional data — illustrative case study'];
   const list = (xs: Bi[]) => xs.map((x, i) => `${i + 1}. ${L(x)}`).join('\n');
   return [
     `${h[0]} — ${an.data.meta.code} — ${dateBi(an.data.meta.dataDate)[lang]}`,

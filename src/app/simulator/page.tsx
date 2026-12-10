@@ -44,7 +44,7 @@ export default function SimulatorPage() {
     <div className="space-y-4">
       <PageHeader title={t('What-if Simulator')}
         subtitle={T.ar ? 'غيّر الروافع لترى كيف ينتقل التأخير عبر الشبكة، ثم قارن خط الأساس والتوقع الحالي والسيناريو دون تدخل والسيناريو مع التعافي.' : 'Move the levers to see how a delay travels through the network, then compare the baseline, the current forecast, the scenario without intervention and the scenario with recovery.'}
-        actions={<><button className="btn" onClick={demoPreset} data-testid="preset">{t('Preset')}: +14 / +10 / +7</button><button className="btn" onClick={reset}><RotateCcw size={14} />{t('Reset levers')}</button></>} />
+        actions={<>{data.source !== 'p6' && <button className="btn" onClick={demoPreset} data-testid="preset">{t('Preset')}: +14 / +10 / +7</button>}<button className="btn" onClick={reset}><RotateCcw size={14} />{t('Reset levers')}</button></>} />
 
       <div className="grid gap-4 xl:grid-cols-[380px_1fr]">
         <Card title={t('Scenario levers')} id="levers">
@@ -183,25 +183,27 @@ function TestLever() {
   const { data, saveAction, newActionId } = useApp();
   const T = useT();
   const { t, name, party } = T;
-  const [act, setAct] = useState('A6030');
+  const [act, setAct] = useState(() => (data.activities.some((a) => a.id === 'A6030') ? 'A6030' : ''));
   const [pct, setPct] = useState(50);
   const [errs, setErrs] = useState<Bi[]>([]);
   const options = data.activities.filter((a) => isResourceDriven(a) && statusOf(a, true) !== 'Completed');
+  const actId = act || options[0]?.id || '';
   const add = () => {
     if (pct <= 0 || pct > 100) return setErrs([{ en: 'Extra crew must be between 1 and 100%.', ar: 'يجب أن يكون الفريق الإضافي بين 1 و100%.' }]);
     setErrs([]);
-    const a = data.activities.find((x) => x.id === act)!;
-    saveAction({ id: newActionId(), kind: 'add-resources', activityId: act, extraCrewPct: pct, description: `Additional ${pct}% crew on ${a.name}`, descriptionAr: `فريق إضافي ${pct}% على ${a.nameAr}`, responsible: a.responsible, targetDate: data.meta.dataDate, expectedBenefit: 0, status: 'Proposed' });
+    const a = data.activities.find((x) => x.id === actId);
+    if (!a) return;
+    saveAction({ id: newActionId(), kind: 'add-resources', activityId: actId, extraCrewPct: pct, description: `Additional ${pct}% crew on ${a.name}`, descriptionAr: `فريق إضافي ${pct}% على ${a.nameAr}`, responsible: a.responsible, targetDate: data.meta.dataDate, expectedBenefit: 0, status: 'Proposed' });
   };
   return (
     <div className="mt-4 rounded-md border border-line p-3">
       <div className="font-medium text-slate-800">{t('Additional resources')}</div>
       <div className="mt-2 flex flex-wrap items-end gap-2">
-        <select className="input max-w-[240px]" value={act} onChange={(e) => setAct(e.target.value)} data-testid="res-act">{options.map((a) => <option key={a.id} value={a.id}>{a.id} — {name(a)}</option>)}</select>
+        <select className="input max-w-[240px]" value={actId} onChange={(e) => setAct(e.target.value)} data-testid="res-act">{options.map((a) => <option key={a.id} value={a.id}>{a.id} — {name(a)}</option>)}</select>
         <label className="flex items-center gap-1 text-[12.5px]">+<input type="number" className="input w-20" min={1} max={100} value={pct} onChange={(e) => setPct(+e.target.value)} />%</label>
         <button className="btn" onClick={add} data-testid="add-res"><Plus size={14} />{t('Add to action plan')}</button>
       </div>
-      <p className="mt-1 text-[11.5px] text-slate-500">{T.ar ? `${party(options.find((a) => a.id === act)?.responsible)} · الخفض في المدة محدود بـ 30% (تناقص العائد والازدحام).` : `${party(options.find((a) => a.id === act)?.responsible)} · Duration reduction is capped at 30% (diminishing returns, congestion).`}</p>
+      <p className="mt-1 text-[11.5px] text-slate-500">{T.ar ? `${party(options.find((a) => a.id === actId)?.responsible)} · الخفض في المدة محدود بـ 30% (تناقص العائد والازدحام).` : `${party(options.find((a) => a.id === actId)?.responsible)} · Duration reduction is capped at 30% (diminishing returns, congestion).`}</p>
       <Errors list={errs} />
     </div>
   );

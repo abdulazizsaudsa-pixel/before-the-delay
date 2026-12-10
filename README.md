@@ -32,7 +32,7 @@ Requirements: Node.js 18.18+ (tested on Node 22) and npm.
 ```bash
 npm install
 npm run dev                     # http://localhost:3000
-npm test                        # 58 unit tests (engine, readiness, actions, warnings, daily workspace)
+npm test                        # 65 unit tests (engine, readiness, actions, warnings, daily workspace, P6 import)
 npm run typecheck               # TypeScript strict
 STATIC_EXPORT=1 npm run build   # static site in ./out, for any static host
 npm run build:standalone        # single self-contained HTML file in ./dist-standalone
@@ -75,6 +75,37 @@ The other tabs (schedule, readiness, network, warnings, simulator, recovery, pro
 **Two float measures.** *Total float* is measured to the forecast completion (0 = critical path). *Float to contract* is measured to the contractual completion date, as a schedule with a finish-by constraint would report it, so it is negative when the work is already late against the contract. In the demo data the critical path is at −15 wd.
 
 `npm run build:standalone` produces one self-contained file, `dist-standalone/index.html`.
+
+## Import from Primavera P6 (.xer)
+
+The **Import P6 (.xer)** button in the top bar loads a real schedule into the workspace. Export it from P6 with **File → Export → Primavera PM (XER)**. The file is read in the browser only and is not uploaded anywhere.
+
+**What is read**
+- **PROJECT:** name, data date (`last_recalc_date`), start, and the *must finish by* date, used as the contract date. If the project has none, P6's scheduled finish is used and can be changed in the dialog.
+- **CALENDAR:** the project calendar's work week (P6 days 1–7 = Sunday–Saturday), holidays (non-working exceptions) and hours per day.
+- **TASK:** activities and milestones.
+  - Durations are converted from hours to working days.
+  - Actual dates are read as they are.
+  - Progress follows the P6 percent-complete type: physical %, or duration % from the hours.
+- **TASKPRED:** FS/SS/FF/SF relationships, with lag converted to working days.
+- **PROJWBS:** WBS names, used for the WBS column and the responsible party.
+
+**What is assumed or not read** (the dialog lists this for each file)
+- Verified progress starts equal to P6 progress. Enter measured values in an activity record to separate them.
+- Discipline and phase are inferred from activity and WBS names, because P6 activity codes are not read.
+- P6 baselines, resources, costs, date constraints and activity-specific calendars are not read. The baseline here is the imported original durations from the project start.
+- Level-of-effort and WBS-summary activities, and links to other projects, are skipped and counted.
+- The procurement, interface and readiness registers stay empty, and the recovery library is offered only for the demo network.
+- Files with a logic loop, no data date or no activities are refused with the reason.
+
+On imported schedules the workspace also flags **negative float in the look-ahead window** (activities in progress or starting within 90 working days whose path finishes after the contract date). The logic check reports open starts and open ends.
+
+**Testing**
+- **Sample file:** "Use the sample file" loads a fictional depot project written in the XER format. It contains two deliberate logic gaps, which the logic check finds.
+- **Third-party file:** a small P6-format sample from a public repository was imported. Its calculated finish (28 May 2027) matched the scheduled finish stored in the file.
+- **Limit:** a large production schedule from a real project has not been tested yet.
+
+**Back to demo data** in the top bar restores the demonstration project.
 
 ## Modules
 
@@ -148,7 +179,7 @@ Severity:
 - **Medium**: float ≤ 40 wd.
 - **Low**: otherwise.
 
-### Tests (`tests/engine.test.ts` 47, `tests/workspace.test.ts` 11)
+### Tests (`tests/engine.test.ts` 47, `tests/workspace.test.ts` 11, `tests/import.test.ts` 7)
 The specification scenarios:
 - linear chain
 - parallel activities
@@ -189,7 +220,7 @@ src/
   components/   shell, UI primitives, Gantt (SVG), charts (Recharts), activity drawer, recalculation toast
   data/         fictional schedule, registers, readiness items, actions, parties
   i18n/         bilingual text helpers, Arabic dictionary, useT hook
-  modules/      daily · scheduling · readiness · risk · dependencies · simulation · recovery · reporting · editing (business logic, no React)
+  modules/      daily · import · scheduling · readiness · risk · dependencies · simulation · recovery · reporting · editing (business logic, no React)
   state/        React context + localStorage persistence
   types/        domain types
 standalone/     esbuild bundle into one HTML file

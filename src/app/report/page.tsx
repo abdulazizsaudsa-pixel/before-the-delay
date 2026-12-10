@@ -51,7 +51,7 @@ export default function ReportPage() {
       <article className="report-page card mx-auto max-w-[900px] space-y-6 p-8 text-[12.5px] leading-relaxed text-slate-800" data-testid="report">
         <header className="border-b-2 border-navy-900 pb-3">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{t('Weekly project controls report')}</div>
-          <h1 className="mt-1 text-[20px] font-semibold text-slate-900">{T.ar ? 'مترو الرياض – الامتداد الشمالي (دراسة حالة توضيحية)' : data.meta.name}</h1>
+          <h1 className="mt-1 text-[20px] font-semibold text-slate-900">{T.projectName}</h1>
           <div className="mt-1 flex flex-wrap gap-x-5 text-[12px] text-slate-600">
             <span>{t('Data date')}: <b>{d(data.meta.dataDate)}</b></span>
             <span>{t('Contract completion')}: <b>{d(data.meta.contractCompletion)}</b></span>
@@ -125,7 +125,9 @@ export default function ReportPage() {
         </Section>
 
         <footer className="border-t border-slate-300 pt-2 text-[10.5px] text-slate-500">
-          {t('Prepared from the current data and scenario. Dates are calculated by the scheduling engine.')} {T.ar
+          {t('Prepared from the current data and scenario. Dates are calculated by the scheduling engine.')} {T.imported
+            ? (T.ar ? 'البرنامج مستورد من ملف Primavera P6 ‏(.xer) وأُعيد حسابه بمحرك المسار الحرج في هذا التطبيق؛ قيود التواريخ والموارد وخطوط الأساس في P6 لا تُقرأ.' : 'The schedule was imported from a Primavera P6 .xer file and recalculated by this application’s CPM engine; P6 date constraints, resources and baselines are not read.')
+            : T.ar
             ? 'هذا التطبيق عرض مستقل مبني على بيانات افتراضية لمشروع سكك حديدية. لا يرتبط بشركة SYSTRA أو بأي مشغل سكك حديدية، ونتائجه توضيحية وليست توقعات معتمدة.'
             : 'This application is an independent demonstration built using fictional railway project data. It is not affiliated with SYSTRA or any railway operator, and its outputs are illustrative rather than validated forecasts.'}
         </footer>
