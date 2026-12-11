@@ -120,13 +120,12 @@ On imported schedules the workspace also flags **negative float in the look-ahea
 | G | **Recovery Planning** | Action plan CRUD: description, kind, responsible, target date, related constraint/option, expected benefit and status. The **calculated** benefit is shown standalone and within the plan, next to the owner's estimate. A library of 9 technical options, each with prerequisites checked against the data. |
 | H | **Procurement & Interfaces** | Editable procurement packages (approval, delivery, acceptance) and interface items. Both are linked to the activities they hold, with the schedule consequence shown. |
 | I | **Management Report** | Eight sections: status, progress, forecast completion, critical path, top risks, open constraints, milestone impacts and recommended actions. **Export PDF** uses the browser's print engine with an A4 stylesheet, in English or Arabic. |
-| — | **About** | Disclaimer, data scope and assumptions. |
 
 ## Calculation engine (`src/modules`)
 
 The engine is plain TypeScript with no React imports. The UI only renders its output.
 
-**Calendar** (`scheduling/calendar.ts`). KSA working week, Sunday–Thursday, plus public holidays; the calendar is shown on the About page. Calculations use integer working-day indices, with activities occupying `[ES, EF)`.
+**Calendar** (`scheduling/calendar.ts`). KSA working week, Sunday–Thursday, plus public holidays. Calculations use integer working-day indices, with activities occupying `[ES, EF)`.
 
 **CPM** (`scheduling/cpm.ts`)
 - Topological sort with loop and unknown-reference detection.
