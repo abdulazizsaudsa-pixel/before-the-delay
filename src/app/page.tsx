@@ -38,9 +38,10 @@ export default function DailyWorkspace() {
   const an = useAnalysis();
   const { warnings, data, setLevers, openActivity } = useApp();
   const T = useT();
-  const { L, d, ar, party, disc } = T;
+  const { L, d, ar, party } = T;
   const tx = (en: string, a: string) => (ar ? a : en);
   const near = data.meta.nearCriticalThreshold;
+  const lateTxt = (f: number | null) => lateText(f, ar);
   const byId = useMemo(() => new Map(data.activities.map((a) => [a.id, a])), [data.activities]);
 
   const ws = useMemo(() => buildWorkspace(an, warnings), [an, warnings]);
@@ -52,7 +53,7 @@ export default function DailyWorkspace() {
   const [copied, setCopied] = useState(false);
 
   const list = ws.issues.filter((i) => !cat || i.categories.includes(cat));
-  const LIMIT = 8;
+  const LIMIT = 6;
   const rows = showAll || cat ? list : list.slice(0, LIMIT);
   const selected = sel && byId.has(sel) ? sel : list[0]?.activityId ?? ws.issues[0]?.activityId ?? null;
   useEffect(() => { if (sel && !byId.has(sel)) setSel(null); }, [sel, byId]);
@@ -80,11 +81,11 @@ export default function DailyWorkspace() {
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="text-[19px] font-semibold text-slate-900">{tx('Daily planning workspace', 'مساحة التخطيط اليومية')}</h1>
-          <p className="text-[12.5px] text-slate-600">{tx('What is at risk, why, and what to do before today’s coordination meeting. Every figure is calculated from the schedule logic and the constraint registers.', 'ما المعرّض للخطر، ولماذا، وما المطلوب قبل اجتماع التنسيق اليوم. كل رقم محسوب من منطق البرنامج الزمني وسجلات القيود.')}</p>
+          <p className="text-[12.5px] text-slate-600">{tx('What is at risk, why, and what to do before today’s meeting.', 'ما المعرّض للخطر، ولماذا، وما المطلوب قبل اجتماع اليوم.')}</p>
         </div>
         <p className="text-[11.5px] text-slate-500" data-testid="data-source">{T.imported
           ? tx(`Imported from Primavera P6 (.xer)${data.meta.scope ? `: ${data.meta.scope}` : ''}`, `مستورد من Primavera P6 ‏(.xer)${data.meta.scope ? `: ${data.meta.scope}` : ''}`)
-          : tx('Illustrative case study — fictional data, not a real project.', 'دراسة حالة توضيحية — بيانات افتراضية وليست مشروعاً حقيقياً.')}</p>
+          : null}</p>
       </div>
 
       {o.scenarioActive && (
@@ -96,7 +97,7 @@ export default function DailyWorkspace() {
       )}
 
       {/* 1 · PROJECT OVERVIEW */}
-      <section className="card grid grid-cols-2 divide-line md:grid-cols-3 xl:grid-cols-6 xl:divide-x rtl:xl:divide-x-reverse" data-testid="overview">
+      <section className="card grid grid-cols-2 divide-line md:grid-cols-4 md:divide-x rtl:xl:divide-x-reverse" data-testid="overview">
         <Cell label={tx('Schedule status', 'حالة البرنامج')}>
           <span className={cx('inline-flex items-center gap-1.5 font-semibold', healthCls)}><HealthIcon size={16} />{T.t(o.health)}</span>
           <Sub>{L(o.healthReason)}</Sub>
@@ -107,11 +108,7 @@ export default function DailyWorkspace() {
         </Cell>
         <Cell label={tx('Activities requiring attention', 'أنشطة تحتاج متابعة')}>
           <span className="font-semibold text-slate-900">{o.attention}</span>
-          <Sub>{ar ? `${o.causes} سبب يحتاج إجراء · ${o.attention - o.causes} نتيجة لها` : `${o.causes} causes to act on · ${o.attention - o.causes} consequences`}</Sub>
-        </Cell>
-        <Cell label={tx('Critical / near-critical', 'حرجة / قريبة من الحرج')}>
-          <span className="font-semibold text-slate-900">{o.critical} <span className="text-slate-400">/</span> {o.nearCritical}</span>
-          <Sub>{ar ? `فائض المسار الحرج حتى العقد ${wdS(o.criticalFloatToContract)} يوم عمل` : `Critical path float to contract ${wdS(o.criticalFloatToContract)} wd`}</Sub>
+          <Sub>{ar ? `${o.causes} منها أسباب تحتاج إجراء` : `${o.causes} of them are causes to act on`}</Sub>
         </Cell>
         <Cell label={tx('Next key milestone', 'المعلم الرئيسي القادم')}>
           {o.nextMilestone ? (
@@ -123,45 +120,28 @@ export default function DailyWorkspace() {
             </>
           ) : <span className="text-slate-400">—</span>}
         </Cell>
-        <Cell label={tx('Reporting date', 'تاريخ البيانات')}>
-          <span className="font-semibold text-slate-900">{d(data.meta.dataDate)}</span>
-          <Sub>{tx('Status date of this schedule update', 'تاريخ حالة هذا التحديث')}</Sub>
-        </Cell>
       </section>
 
       <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_430px]">
         <div className="min-w-0 space-y-3">
-          {/* 2 · SCHEDULE RISK ANALYSIS */}
-          <Section title={tx('Schedule risk analysis', 'تحليل مخاطر البرنامج')} sub={tx('Six checks run on every update. The number is how many action-list items each check raises; select a check to filter the list.', 'ستة فحوص تُجرى على كل تحديث. الرقم هو عدد بنود قائمة الإجراءات التي يثيرها كل فحص؛ اختر فحصاً لتصفية القائمة.')} testId="risk-analysis"
-            right={cat && <button className="text-[12px] font-medium text-blue-700 hover:underline" onClick={() => setCat(null)}>{tx('Show all checks', 'عرض كل الفحوص')}</button>}>
-            <div className="grid grid-cols-2 gap-px bg-line md:grid-cols-3 2xl:grid-cols-6">
-              {ws.categories.map((c) => {
-                const active = cat === c.id;
-                const sevBar = c.worst === 'Critical' ? 'bg-red-600' : c.worst === 'High' ? 'bg-amber-500' : c.worst === 'Medium' ? 'bg-yellow-400' : c.worst === 'Low' ? 'bg-slate-300' : 'bg-green-600';
-                return (
-                  <button key={c.id} onClick={() => setCat(active ? null : c.id)} aria-pressed={active} data-testid={`cat-${c.id}`}
-                    className={cx('relative bg-white px-3 py-2 text-start transition hover:bg-blue-50/50', active && 'bg-blue-50 ring-2 ring-inset ring-blue-500')}>
-                    <span className={cx('absolute inset-y-2 start-0 w-[3px] rounded-e', sevBar)} />
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-[12px] font-medium text-slate-700">{L(CATEGORY_LABEL[c.id])}</span>
-                      <span className={cx('text-[16px] font-semibold num', c.count ? 'text-slate-900' : 'text-green-700')}>{c.count || <Check size={15} className="inline" />}</span>
-                    </div>
-                    <div className="mt-0.5 text-[11.5px] leading-snug text-slate-500">{L(c.measure)}</div>
-                  </button>
-                );
-              })}
-            </div>
-          </Section>
-
           {/* 3 · PRIORITY ACTION LIST */}
           <Section testId="action-list"
-            title={<>{tx('Priority action list', 'قائمة الإجراءات حسب الأولوية')}{cat && <span className="ms-2 font-normal text-slate-500">· {L(CATEGORY_LABEL[cat])}</span>}</>}
-            sub={tx('One line per activity, causes before consequences. Select a line to see its impact.', 'سطر لكل نشاط، الأسباب قبل النتائج. اختر سطراً لعرض أثره.')}
+            title={tx('What is at risk', 'ما المعرّض للخطر')}
+            sub={tx('Most urgent first. Select a line to see why and what it affects.', 'الأهم أولاً. اختر سطراً لترى السبب وما يتأثر به.')}
             right={!cat && list.length > LIMIT && (
               <button className="text-[12px] font-medium text-blue-700 hover:underline" onClick={() => setShowAll(!showAll)} data-testid="show-all">
                 {showAll ? tx(`Show top ${LIMIT}`, `عرض أهم ${LIMIT}`) : tx(`Show all ${list.length}`, `عرض الكل (${list.length})`)}
               </button>
             )}>
+            <div className="flex flex-wrap gap-1.5 border-b border-line px-3 py-2" data-testid="risk-analysis">
+              <button onClick={() => setCat(null)} aria-pressed={!cat} className={cx('fchip', !cat && 'fchip-on')}>{tx('All', 'الكل')} <b className="num">{ws.issues.length}</b></button>
+              {ws.categories.map((c) => (
+                <button key={c.id} onClick={() => setCat(cat === c.id ? null : c.id)} aria-pressed={cat === c.id} data-testid={`cat-${c.id}`} title={L(c.measure)}
+                  className={cx('fchip', cat === c.id && 'fchip-on')}>
+                  {L(CATEGORY_LABEL[c.id])} {c.count ? <b className="num">{c.count}</b> : <Check size={12} className="text-green-700" />}
+                </button>
+              ))}
+            </div>
             {rows.length ? (
               <div className="overflow-x-auto">
                 <table className="tbl">
@@ -170,9 +150,8 @@ export default function DailyWorkspace() {
                       <th>{tx('Priority', 'الأولوية')}</th>
                       <th>{tx('Activity', 'النشاط')}</th>
                       <th>{tx('Risk', 'الخطر')}</th>
-                      <th>{tx('Schedule impact', 'الأثر على البرنامج')}</th>
-                      <th className="w-[34%]">{tx('Recommended planner action', 'الإجراء المقترح للمخطط')}</th>
-                      <th>{tx('Discipline', 'التخصص')}</th>
+                      <th>{tx('Days late vs contract', 'التأخير عن العقد')}</th>
+                      <th className="w-[36%]">{tx('Action for the planner', 'الإجراء المطلوب')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -206,16 +185,15 @@ export default function DailyWorkspace() {
         title={tx('Planner’s daily brief', 'ملخص المخطط اليومي')}
         sub={L(brief.headline)}
         right={<button className="btn py-1 text-[12px]" onClick={copyBrief} data-testid="copy-brief">{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? tx('Copied', 'تم النسخ') : tx('Copy as text', 'نسخ كنص')}</button>}>
-        <div className="grid gap-px bg-line md:grid-cols-2 2xl:grid-cols-4">
+        <div className="grid gap-px bg-line lg:grid-cols-3">
           <BriefCol n={1} title={tx('Top three schedule threats', 'أهم ثلاثة مخاطر على البرنامج')} items={brief.threats} L={L} />
-          <BriefCol n={2} title={tx('Coordination required', 'أنشطة تحتاج تنسيقاً')} items={brief.coordination} L={L} />
-          <BriefCol n={3} title={tx('Decisions needed from the project team', 'قرارات مطلوبة من فريق المشروع')} items={brief.decisions} L={L} />
-          <BriefCol n={4} title={tx('Recommended actions for today', 'الإجراءات المقترحة لليوم')} items={brief.actions} L={L} />
+          <BriefCol n={2} title={tx('Decisions needed from the project team', 'قرارات مطلوبة من فريق المشروع')} items={brief.decisions} L={L} />
+          <BriefCol n={3} title={tx('Recommended actions for today', 'الإجراءات المقترحة لليوم')} items={brief.actions} L={L} />
         </div>
       </Section>
       <p className="text-[11.5px] text-slate-500">
-        {tx(`Float is in working days (${T.workWeek} calendar). “Float to contract” measures float against the contractual completion date, so negative values mean the activity is already late against the contract. Findings show what the data indicates; each needs confirmation with the responsible party.`,
-          `الفائض بأيام العمل (تقويم ${T.workWeek}). "الفائض حتى العقد" يقيس الفائض مقابل تاريخ الإنجاز التعاقدي، فالقيمة السالبة تعني أن النشاط متأخر فعلاً مقابل العقد. النتائج تعرض ما تشير إليه البيانات، وكل منها يحتاج تأكيداً من الطرف المسؤول.`)}
+        {tx(`Days are working days (${T.workWeek}). “Late vs contract” is how many working days the activity’s path finishes after the contract date. Each finding shows what the data indicates and needs confirmation with the responsible party.`,
+          `الأيام أيام عمل (${T.workWeek}). "التأخير عن العقد" هو عدد أيام العمل التي ينتهي بها مسار النشاط بعد تاريخ العقد. كل نتيجة تعرض ما تشير إليه البيانات وتحتاج تأكيداً من الطرف المسؤول.`)}
       </p>
     </div>
   );
@@ -233,18 +211,22 @@ export default function DailyWorkspace() {
         </td>
         <td className="min-w-[180px]">
           <div className="text-slate-900">{L(shortTitle(f, a))}</div>
-          {i.findings.length > 1 && <div className="text-[11.5px] text-slate-500">{ar ? `+${i.findings.length - 1} سبب مرتبط` : `+${i.findings.length - 1} related finding${i.findings.length > 2 ? 's' : ''}`}</div>}
           {i.kind === 'consequence' && i.drivenBy && <div className="text-[11.5px] text-slate-500">{tx('Consequence of', 'نتيجة لـ')} <span className="font-mono" dir="ltr">{i.drivenBy}</span></div>}
         </td>
         <td className="whitespace-nowrap">
-          <div className={cx('num font-medium', floatCls(i.floatToContract, near))}>{i.floatToContract === null ? '—' : <><span dir="ltr">{wdS(i.floatToContract)}</span> {tx('wd to contract', 'يوم حتى العقد')}</>}</div>
-          <div className="text-[11.5px] text-slate-500">{tx('Finish', 'الانتهاء')} <span dir="ltr">{wdS(i.finishShift)}</span> {tx('wd vs reported', 'يوم مقابل المُبلغ')}</div>
+          <div className={cx('num font-medium', floatCls(i.floatToContract, near))}>{lateTxt(i.floatToContract)}</div>
         </td>
-        <td><p className="line-clamp-2 text-slate-700" title={L(f.action)}>{L(f.action)}</p></td>
-        <td className="whitespace-nowrap text-slate-700">{disc(i.discipline)}<div className="text-[11.5px] text-slate-500">{party(i.owner)}</div></td>
+        <td><p className="line-clamp-2 text-slate-700" title={L(f.action)}>{L(f.action)}</p><div className="text-[11.5px] text-slate-500">{party(i.owner)}</div></td>
       </tr>
     );
   }
+}
+
+/** Float to contract shown in plain words: negative float = working days late. */
+function lateText(f: number | null, ar: boolean) {
+  if (f === null) return '—';
+  if (f < 0) return ar ? `متأخر ${-f} يوم` : `${-f} wd late`;
+  return ar ? `هامش ${f} يوم` : `${f} wd margin`;
 }
 
 function Cell({ label, children }: { label: string; children: ReactNode }) {
@@ -327,29 +309,25 @@ function ImpactPanel({ id, issue, onSelect, slip, setSlip, openRecord }: {
           )}
         </div>
 
-        <dl className="grid grid-cols-4 gap-px overflow-hidden rounded border border-line bg-line text-[11.5px]">
+        <dl className="grid grid-cols-3 gap-px overflow-hidden rounded border border-line bg-line text-[11.5px]">
           {a.actualStart
             ? <Num label={tx('Actual start', 'البدء الفعلي')} value={d(a.actualStart)} sub={<>{a.physicalPct}% {tx('verified', 'متحقق')} · {a.reportedPct}% {tx('rep.', 'مُبلغ')}</>} />
             : <Num label={tx('Forecast start', 'البدء المتوقع')} value={d(an.cal.dateOf(s.es))} sub={<><span dir="ltr">{wdS(startShift)}</span> {tx('vs rep.', 'عن المُبلغ')}</>} />}
           <Num label={tx('Forecast finish', 'الانتهاء المتوقع')} value={d(finish(s))} sub={<><span dir="ltr">{wdS(finishShift)}</span> {tx('vs rep.', 'عن المُبلغ')}</>} />
-          <Num label={tx('Total float', 'الفائض الكلي')} value={s.totalFloat === null ? '—' : <span dir="ltr">{s.totalFloat} {tx('wd', 'يوم')}</span>} sub={s.critical ? tx('critical path', 'مسار حرج') : tx('to forecast finish', 'حتى الإنجاز المتوقع')} />
-          <Num label={tx('Float to contract', 'الفائض حتى العقد')} value={ftc === null ? '—' : <span className={floatCls(ftc, near)} dir="ltr">{wdS(ftc)} {tx('wd', 'يوم')}</span>} sub={tx('vs contract date', 'مقابل التاريخ التعاقدي')} />
+          <Num label={tx('Vs contract', 'مقابل العقد')} value={<span className={floatCls(ftc, near)}>{lateText(ftc, ar)}</span>} sub={s.critical ? tx('on the critical path', 'على المسار الحرج') : tx('float to contract', 'الفائض حتى العقد') + ` ${ftc === null ? '—' : wdS(ftc)}`} />
         </dl>
 
         {issue && (
-          <Block title={tx('Why it is at risk', 'لماذا هو معرّض للخطر')}>
+          <Block title={tx('Why', 'لماذا')}>
             <ul className="space-y-2">
               {issue.findings.map((f) => (
-                <li key={f.ref}>
-                  <div className="text-[11px] font-medium text-slate-500"><span className="font-mono" dir="ltr">{f.ref}</span> · {L(f.rule)}</div>
-                  <div className="text-slate-800">{L(f.detail)}</div>
-                </li>
+                <li key={f.ref} className="text-slate-800">{L(f.detail)}</li>
               ))}
             </ul>
           </Block>
         )}
 
-        <Block title={tx('Dependency chain', 'سلسلة الاعتماديات')} sub={tx('Driving predecessors → this activity → the work it drives. Red = late against the contract.', 'الأنشطة السابقة الحاكمة ← هذا النشاط ← الأعمال التي يقودها. الأحمر = متأخر مقابل العقد.')}>
+        <Block title={tx('What it affects', 'ماذا يؤثر')} sub={tx('What drives it → this activity → the work it pushes. Red = late against the contract.', 'ما يقوده ← هذا النشاط ← الأعمال التي يدفعها. الأحمر = متأخر عن العقد.')}>
           <div className="flex flex-wrap items-center gap-1" data-testid="chain">
             {imp.chainUp.map((x) => <span key={x} className="contents">{chip(x)}<ChevronRight size={12} className="text-slate-400 rtl:rotate-180" /></span>)}
             {chip(id, true)}
@@ -360,26 +338,8 @@ function ImpactPanel({ id, issue, onSelect, slip, setSlip, openRecord }: {
           )}
         </Block>
 
-        {imp.successors.length > 0 && (
-          <Block title={tx('Affected successor activities', 'الأنشطة اللاحقة المتأثرة')} sub={ar ? `${imp.downstreamCount} نشاطاً بعده في الشبكة إجمالاً` : `${imp.downstreamCount} activities downstream in total`}>
-            <table className="rtbl">
-              <thead><tr><th>{tx('Activity', 'النشاط')}</th><th>{tx('Forecast start', 'البدء المتوقع')}</th><th>{tx('Float to contract', 'الفائض حتى العقد')}</th></tr></thead>
-              <tbody>
-                {imp.successors.slice(0, 6).map((r) => (
-                  <tr key={r.id}>
-                    <td><button className="text-start" onClick={() => onSelect(r.id)}><span className="link-id" dir="ltr">{r.id}</span> <span className="text-slate-700">{nm(r.id)}</span></button>{r.driven && <span className="ms-1 text-[10.5px] text-slate-500">({tx('driven', 'محكوم به')})</span>}</td>
-                    <td className="whitespace-nowrap num">{d(r.start)}</td>
-                    <td className={cx('whitespace-nowrap num', floatCls(r.floatToContract, near))} dir="ltr">{r.floatToContract === null ? '—' : `${wdS(r.floatToContract)}`}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {imp.successors.length > 6 && <p className="mt-1 text-[11.5px] text-slate-500">+{imp.successors.length - 6}</p>}
-          </Block>
-        )}
-
         {imp.milestones.length > 0 && (
-          <Block title={tx('Potential milestone impact', 'الأثر المحتمل على المعالم')}
+          <Block title={tx('What if it slips?', 'ماذا لو تأخر؟')}
             right={canTest && (
               <div className="flex items-center gap-1.5 text-[11.5px] text-slate-500">
                 <span>{tx('Test a slip of', 'اختبر تأخيراً بـ')}</span>
@@ -388,7 +348,7 @@ function ImpactPanel({ id, issue, onSelect, slip, setSlip, openRecord }: {
               </div>
             )}>
             <table className="rtbl" data-testid="milestone-impact">
-              <thead><tr><th>{tx('Milestone', 'المعلم')}</th><th>{tx('Forecast', 'المتوقع')}</th><th>{tx('Float to contract', 'الفائض حتى العقد')}</th>{test && <th>{ar ? `إذا تأخر ${slip}` : `If +${slip} wd`}</th>}</tr></thead>
+              <thead><tr><th>{tx('Milestone', 'المعلم')}</th><th>{tx('Forecast', 'المتوقع')}</th>{test && <th>{ar ? `إذا تأخر ${slip}` : `If +${slip} wd`}</th>}</tr></thead>
               <tbody>
                 {imp.milestones.map((m) => {
                   const dl = test?.milestones[m.id] ?? 0;
@@ -396,7 +356,6 @@ function ImpactPanel({ id, issue, onSelect, slip, setSlip, openRecord }: {
                     <tr key={m.id}>
                       <td><button className="text-start" onClick={() => onSelect(m.id)}><span className="link-id" dir="ltr">{m.id}</span> <span className="text-slate-700">{nm(m.id)}</span></button></td>
                       <td className="whitespace-nowrap num">{d(m.start)}</td>
-                      <td className={cx('whitespace-nowrap num', floatCls(m.floatToContract, near))} dir="ltr">{m.floatToContract === null ? '—' : wdS(m.floatToContract)}</td>
                       {test && <td className={cx('whitespace-nowrap num font-medium', dl > 0 ? 'text-red-700' : 'text-slate-500')} dir="ltr">{dl > 0 ? `+${dl} wd` : tx('no change', 'دون تغيير')}</td>}
                     </tr>
                   );
@@ -414,7 +373,7 @@ function ImpactPanel({ id, issue, onSelect, slip, setSlip, openRecord }: {
         )}
 
         {(issue || options.length > 0) && (
-          <Block title={tx('Suggested mitigation', 'المعالجة المقترحة')}>
+          <Block title={tx('What to do', 'ماذا تفعل')}>
             {issue && (
               <ul className="list-disc space-y-1 ps-4 text-slate-800 marker:text-slate-400">
                 {[...new Map(issue.findings.map((f) => [f.action.en, f])).values()].map((f) => <li key={f.ref}>{L(f.action)} <span className="text-[11.5px] text-slate-500">— {party(f.owner)}</span></li>)}
@@ -422,7 +381,7 @@ function ImpactPanel({ id, issue, onSelect, slip, setSlip, openRecord }: {
             )}
             {options.length > 0 && (
               <div className="mt-2 space-y-1" data-testid="linked-options">
-                <div className="text-[11px] font-medium text-slate-500">{tx('Recovery options linked to this activity (calculated gain at completion)', 'خيارات تعافٍ مرتبطة بهذا النشاط (الفائدة المحسوبة على الإنجاز)')}</div>
+                <div className="text-[11px] font-medium text-slate-500">{tx('Recovery options (days gained at completion, calculated)', 'خيارات التعافي (الأيام المكتسبة على الإنجاز، محسوبة)')}</div>
                 {options.map((x) => (
                   <div key={x.ref} className="flex items-start gap-2 rounded border border-line px-2 py-1">
                     <span className="font-mono text-[11.5px] text-slate-600" dir="ltr">{x.ref}</span>

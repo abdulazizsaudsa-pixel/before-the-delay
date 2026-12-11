@@ -21,6 +21,8 @@ body { -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; 
   .btn-ghost { @apply border-transparent bg-transparent hover:bg-slate-100; }
   .btn-danger { @apply text-red-700 hover:border-red-300 hover:bg-red-50; }
   .chip { @apply inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[11.5px] font-medium ring-1 ring-inset; }
+  .fchip { @apply inline-flex items-center gap-1.5 rounded border border-slate-200 bg-white px-2 py-1 text-[12px] text-slate-700 hover:border-blue-400; }
+  .fchip-on { @apply border-blue-600 bg-blue-50 text-blue-800; }
   .tbl { @apply w-full border-separate border-spacing-0 text-[12.5px]; }
   .tbl th { @apply sticky top-0 z-10 whitespace-nowrap border-b border-line bg-slate-50 px-2.5 py-2 text-start text-[11px] font-semibold text-slate-600; }
   .tbl td { @apply border-b border-line px-2.5 py-2 align-top text-slate-800; }

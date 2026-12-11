@@ -15,14 +15,7 @@ import { ImportDialog } from './ImportDialog';
 export const NAV = [
   { href: '/', label: 'Daily Workspace' },
   { href: '/schedule/', label: 'Project Schedule' },
-  { href: '/readiness/', label: 'Readiness & Constraints' },
-  { href: '/dependencies/', label: 'Dependency Network' },
-  { href: '/risks/', label: 'Early Warnings' },
-  { href: '/simulator/', label: 'What-if Simulator' },
-  { href: '/recovery/', label: 'Recovery Planning' },
-  { href: '/control/', label: 'Procurement & Interfaces' },
   { href: '/report/', label: 'Management Report' },
-  { href: '/about/', label: 'About' },
 ];
 
 const norm = (p: string) => (p.endsWith('/') ? p : p + '/');

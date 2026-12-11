@@ -11,12 +11,11 @@ import Simulator from '@/app/simulator/page';
 import Recovery from '@/app/recovery/page';
 import Control from '@/app/control/page';
 import Report from '@/app/report/page';
-import About from '@/app/about/page';
 import Readiness from '@/app/readiness/page';
 
 const ROUTES: Record<string, ComponentType> = {
   '/': Executive, '/schedule/': Schedule, '/risks/': Risks, '/dependencies/': Dependencies, '/simulator/': Simulator,
-  '/recovery/': Recovery, '/control/': Control, '/report/': Report, '/about/': About, '/readiness/': Readiness,
+  '/recovery/': Recovery, '/control/': Control, '/report/': Report, '/readiness/': Readiness,
 };
 
 function App() {
